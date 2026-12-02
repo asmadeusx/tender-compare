@@ -1,0 +1,25 @@
+# зависимости
+node_modules/
+
+# боевые данные — в публичный репо не попадают
+db/*.sqlite
+db/*.sqlite-*
+backups/
+*.sqlite-journal
+
+# секреты и локальное окружение
+.env
+.env.local
+
+# логи и временное
+*.log
+*.tmp
+coverage/
+dist/
+
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

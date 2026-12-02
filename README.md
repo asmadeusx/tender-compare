@@ -1,2 +1,0 @@
-# tender-compare
-

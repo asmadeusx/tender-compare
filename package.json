@@ -1,0 +1,17 @@
+{
+  "name": "tender-compare",
+  "version": "0.1.0",
+  "description": "Локальный инструмент сравнения цен и формирования результата тендера",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node scripts/check-syntax.mjs",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1"
+  }
+}

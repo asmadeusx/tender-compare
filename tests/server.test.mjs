@@ -14,9 +14,9 @@ before(async () => {
 });
 
 after(() => {
-  ctx?.server.close();
-  ctx?.db.close();
-  rmSync(tmp, { recursive: true, force: true });
+  try { ctx?.server.close(); } catch {}
+  try { ctx?.db.close(); } catch {}
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 test('health: ok и версия схемы', async () => {

@@ -9,7 +9,7 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = process.env.SVOD_HOST || '127.0.0.1';
 const PORT = Number(process.env.SVOD_PORT ?? 8787);
 const DB_PATH = process.env.SVOD_DB || join(ROOT, 'db', 'tender.sqlite');
-const BODY_LIMIT = 5 * 1024 * 1024; // 5 МБ на снимок состояния хватит с запасом
+const BODY_LIMIT = 5 * 1024 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -27,9 +27,47 @@ const MIME = {
   '.map': 'application/json'
 };
 
-// Белый список статики верхнего уровня. Всё остальное (db/, .git/,
-// node_modules/, server.js, package.json, tests/) наружу не отдаётся.
 const STATIC_ALLOWED = new Set(['index.html', 'css', 'js', 'vendor', 'examples']);
+
+export function runMigrations(db, dir = MIGRATIONS_DIR) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+  let version = row ? Number(row.value) : 1;
+  if (!existsSync(dir)) return version;
+
+  const files = readdirSync(dir)
+    .filter((f) => /^\d+.*\.sql$/.test(f))
+    .sort((a, b) => Number(/^\d+/.exec(a)[0]) - Number(/^\d+/.exec(b)[0]));
+
+  for (const file of files) {
+    const n = Number(/^\d+/.exec(file)[0]);
+    if (n <= version) continue;
+
+    // Комментарии и CRLF убираем ДО разбиения: иначе комментарий
+    // «слипается» со следующим оператором и ломает выполнение.
+    const sql = readFileSync(join(dir, file), 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n');
+
+    const statements = sql.split(';').map((s) => s.trim()).filter(Boolean);
+
+    db.transaction(() => {
+      for (const stmt of statements) {
+        try {
+          db.prepare(stmt).run();
+        } catch (e) {
+          throw new Error(`Миграция ${file}: ${e.message} | оператор: ${stmt.slice(0, 100)}`);
+        }
+      }
+      db.prepare(`INSERT INTO meta(key, value) VALUES ('schema_version', ?)
+                  ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(n));
+    })();
+
+    version = n;
+    console.log(`[svod] migration applied: ${file}`);
+  }
+  return version;
+}
 
 export function openDb(dbPath = DB_PATH) {
   if (dbPath !== ':memory:') {
@@ -37,37 +75,14 @@ export function openDb(dbPath = DB_PATH) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   }
   const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');   // свойство файла БД — ставим здесь, не в схеме
+  db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
-  db.exec(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8')); // идемпотентно
+  db.exec(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8'));
   runMigrations(db);
   return db;
 }
 
 const MIGRATIONS_DIR = join(ROOT, 'db', 'migrations');
-
-// Применяет миграции db/migrations/NNN_*.sql по порядку, пропуская уже
-// применённые (номер <= schema_version). Каждая — в своей транзакции.
-export function runMigrations(db, dir = MIGRATIONS_DIR) {
-  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
-  let version = row ? Number(row.value) : 1;
-  const files = readdirSync(dir)
-    .filter((f) => /^\d+.*\.sql$/.test(f))
-    .sort((a, b) => Number(/^\d+/.exec(a)[0]) - Number(/^\d+/.exec(b)[0]));
-  for (const file of files) {
-    const n = Number(/^\d+/.exec(file)[0]);
-    if (n <= version) continue;
-    const sql = readFileSync(join(dir, file), 'utf8');
-    db.transaction(() => {
-      db.exec(sql);
-      db.prepare(`INSERT INTO meta(key, value) VALUES ('schema_version', ?)
-                  ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(n));
-    })();
-    version = n;
-    console.log(`[svod] migration applied: ${file}`);
-  }
-  return version;
-}
 
 export function getState(db) {
   const row = db.prepare("SELECT value, updated_at FROM kv_state WHERE key = 'state'").get();
@@ -108,7 +123,6 @@ function readBody(req) {
 
 async function serveStatic(res, pathname, method) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  // Осознанно НЕ декодируем %2e%2e: нормализуем как есть, побег наружу невозможен.
   const nrel = normalize(rel).replace(/\\/g, '/');
   if (nrel.startsWith('..') || nrel.startsWith('/')) return sendJson(res, 403, { error: 'forbidden' });
   const top = nrel.split('/')[0];

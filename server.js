@@ -147,31 +147,32 @@ export function createApp(db) {
       const p = url.pathname;
 
       // === Каталог товаров ===
-      if (p === '/api/products' && req.method === 'GET') {
-        const q = url.searchParams.get('q') || '';
-        const rows = db.prepare(`SELECT id, name, art, created_at, updated_at 
-                                 FROM products 
-                                 WHERE name LIKE ? OR art LIKE ?
-                                 ORDER BY updated_at DESC`).all(`%${q}%`, `%${q}%`);
-        
-        const products = rows.map((prod) => {
-          const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
-                                     FROM product_offers
-                                     WHERE product_id = ?`).all(prod.id);
-          return {
-            ...prod,
-            offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
-              name: o.name,
-              art: o.art,
-              url: o.url,
-              lastPrice: o.last_price,
-              lastSeen: o.last_seen
-            }]))
-          };
-        });
-        
-        return sendJson(res, 200, products);
-      }
+if (p === '/api/products' && req.method === 'GET') {
+  const q = url.searchParams.get('q') || '';
+  const like = `%${q}%`;
+  const rows = db.prepare(`SELECT id, name, art, created_at, updated_at 
+                           FROM products 
+                           WHERE LOWER(name) LIKE LOWER(?) OR LOWER(art) LIKE LOWER(?)
+                           ORDER BY updated_at DESC`).all(like, like);
+  
+  const products = rows.map((prod) => {
+    const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
+                               FROM product_offers
+                               WHERE product_id = ?`).all(prod.id);
+    return {
+      ...prod,
+      offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
+        name: o.name,
+        art: o.art,
+        url: o.url,
+        lastPrice: o.last_price,
+        lastSeen: o.last_seen
+      }]))
+    };
+  });
+  
+  return sendJson(res, 200, products);
+}
 
       if (p === '/api/products' && req.method === 'POST') {
         const raw = await readBody(req);

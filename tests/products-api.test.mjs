@@ -11,6 +11,9 @@ before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'svod-products-'));
   ctx = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmp, 'test.sqlite') });
   base = `http://127.0.0.1:${ctx.port}`;
+  // Тестовые контрагенты для FK в product_offers
+  ctx.db.prepare(`INSERT INTO contractors(id, name) VALUES ('c-dns', 'DNS-SHOP')`).run();
+  ctx.db.prepare(`INSERT INTO contractors(id, name) VALUES ('c-cit', 'CITILINK')`).run();
 });
 
 after(() => {

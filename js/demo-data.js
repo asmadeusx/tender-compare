@@ -4,10 +4,26 @@
 const DNS = 'c-dns';
 const CIT = 'c-cit';
 
-const du = (art) => (art ? `https://www.dns-shop.ru/product/${art}/` : '');
-const cu = (art) => (art ? `https://www.citilink.ru/product/${art}/` : '');
-const d = (name, art, price) => ({ name, art, url: du(art), price });
-const c = (name, art, price) => ({ name, art, url: cu(art), price });
+// Транслитерация кириллицы для slug
+const CYR_MAP = {
+  'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y',
+  'к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f',
+  'х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya',
+  ' ':'-','_':'-','.':'','/':'-','(':'',')' :'','[':'',']':'',',':'','"':'',"'":''
+};
+
+function slugify(str) {
+  return str.toLowerCase().split('').map(c => CYR_MAP[c] || c).join('')
+    .replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+
+// Citilink: /product/{slug-name}-{art}/
+const cu = (name, art) => (name && art ? `https://www.citilink.ru/product/${slugify(name)}-${art}/` : '');
+// DNS: /product/{art}/ (UUID детерминированно не генерируется, DNS редиректит)
+const du = (name, art) => (art ? `https://www.dns-shop.ru/product/${art}/` : '');
+
+const d = (name, art, price) => ({ name, art, url: du(name, art), price });
+const c = (name, art, price) => ({ name, art, url: cu(name, art), price });
 const ZERO = () => ({ [DNS]: { name: '', art: '', url: '', price: 0 }, [CIT]: { name: '', art: '', url: '', price: 0 } });
 
 let ord = 0;
@@ -38,7 +54,7 @@ export function makeDemoState() {
       P('p14', 'components', 'Кулер на ЦП', 1, 'шт', { [DNS]: d('Кулер для процессора ID-COOLING SE-903-XT черный', '4878171', 1050), [CIT]: c('Кулер ID-COOLING DK-07i Rainbow, 4-pin, RGB, черный', '1916931', 1100) }),
       P('p15', 'components', 'Кулер на корпус (120 мм)', 1, 'шт', { [DNS]: d('Вентилятор PCCooler FE120 [F1E120-BKNC112-GL] черный', '5653748', 399), [CIT]: c('Вентилятор ID-COOLING AS-120-K 120мм, 4-pin, черный', '2011981', 450) }),
       P('p16', 'components', 'Кулер на корпус (80 мм)', 1, 'шт', { [CIT]: c('Вентилятор EXEGATE EX283379RUS 80мм, 4-pin, черный', '1867123', 450) }),
-      P('p17', 'software', 'MS Windows', 1, 'лиц.', { [DNS]: d('Microsoft Windows 11 Pro, 64 bit, Eng, DVD, OEM (СИТИЛИНК)', '1837420', 16890), [CIT]: c('Microsoft Windows 11 Pro, 64 bit, Eng, DVD, OEM', '1837420', 16890) }),
+      P('p17', 'software', 'MS Windows', 1, 'лиц.', { [DNS]: d('Операционная система Microsoft Windows 11 Pro, 64 bit, Eng, DVD, OEM', '1837420', 16890), [CIT]: c('Операционная система Microsoft Windows 11 Pro, 64 bit, Eng, DVD, OEM', '1837420', 16890) }),
       P('p18', 'software', 'MS Office', 0, 'лиц.', ZERO()),
       P('p19', 'peripherals', 'Монитор', 1, 'шт', { [DNS]: d('23.8" Монитор AOC 24B36X черный', '5626403', 8699), [CIT]: c('23.8" Монитор Dahua DHI-LM24-B221S, 1920x1080, IPS, 144Гц', '2128371', 8900) }),
       P('p20', 'peripherals', 'Клавиатура', 1, 'шт', { [DNS]: d('Клавиатура проводная Genius KB-118 II цвет черный', '9140223', 1099), [CIT]: c('Клавиатура Oklick 180M, USB, мембранная, черный', '943626', 580) }),

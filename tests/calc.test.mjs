@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDemoState } from '../js/demo-data.js';
-import { totals, rowCalc, sectionSum } from '../js/calc.js';
+import { totals, rowCalc, sectionSum, comparison } from '../js/calc.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const demo = makeDemoState();
@@ -66,4 +66,29 @@ test('rowCalc: qty=0 не участвует в расчёте', () => {
   const rc = rowCalc(byId('p13'), demo.contractors);
   assert.equal(rc.active, false);
   assert.equal(rc.spreadPct, 0);
+});
+
+test('comparison: разделяет позиции на общие и частичные', () => {
+  const cmp = comparison(demo);
+  assert.ok(cmp.common.positions.length > 0);
+  assert.ok(cmp.partial.length > 0);
+  // Кулер 80 мм — частичный (нет у DNS)
+  const p16 = cmp.partial.find((p) => p.id === 'p16');
+  assert.ok(p16);
+  assert.deepEqual(p16.available, ['c-cit']);
+  assert.deepEqual(p16.missing, ['c-dns']);
+});
+
+test('comparison: итоги по общим позициям корректны', () => {
+  const cmp = comparison(demo);
+  // Общие позиции не включают p16 (кулер 80 мм)
+  assert.equal(cmp.common.positions.find((p) => p.id === 'p16'), undefined);
+  // Итоги по общим отличаются от полных (разница в 450₽ у CITILINK)
+  assert.equal(cmp.common.totals['c-cit'].total, 96878); // 97328 - 450
+});
+
+test('comparison: полные корзины совпадают с totals()', () => {
+  const cmp = comparison(demo);
+  assert.equal(cmp.full.totals['c-dns'].total, 103286);
+  assert.equal(cmp.full.totals['c-cit'].total, 97328);
 });

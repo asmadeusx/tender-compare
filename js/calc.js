@@ -109,3 +109,55 @@ export function sectionSum(state, section, cid) {
       return s + (o ? (p.qty || 0) * o.price * sign : 0);
     }, 0));
 }
+
+// Расширенное сравнение: разделяет позиции на «общие» и «частичные».
+// «Общие» — есть у всех контрагентов (прямое сравнение корректно).
+// «Частичные» — есть не у всех (требуют отдельного анализа).
+export function comparison(state) {
+  const contractors = state.contractors || [];
+  const positions = state.positions || [];
+
+  const common = [];
+  const partial = [];
+
+  for (const p of positions) {
+    const rc = rowCalc(p, contractors);
+    if (!rc.active || rc.validCount === 0) continue; // qty=0 или нет цен — пропускаем
+
+    if (rc.missingOffer) {
+      // Есть не у всех — частичная позиция
+      const available = contractors.filter((ctr) => p.offers?.[ctr.id]).map((ctr) => ctr.id);
+      const missing = contractors.filter((ctr) => !p.offers?.[ctr.id]).map((ctr) => ctr.id);
+      partial.push({ id: p.id, name: p.name, section: p.section, qty: p.qty, available, missing });
+    } else {
+      // Есть у всех — общая позиция
+      common.push(p);
+    }
+  }
+
+  // Итоги только по общим позициям
+  const commonState = { contractors, positions: common };
+  const commonTotals = totals(commonState);
+
+  // Полные корзиы (все позиции, где они есть)
+  const fullTotals = totals(state);
+
+  return {
+    common: {
+      positions: common,
+      totals: commonTotals.per,
+      leader: commonTotals.leader,
+      worst: commonTotals.worst,
+      savings: commonTotals.savings,
+      savingsPct: commonTotals.savingsPct
+    },
+    partial,
+    full: {
+      totals: fullTotals.per,
+      leader: fullTotals.leader,
+      worst: fullTotals.worst,
+      savings: fullTotals.savings,
+      savingsPct: fullTotals.savingsPct
+    }
+  };
+}

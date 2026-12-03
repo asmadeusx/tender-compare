@@ -148,13 +148,12 @@ export function createApp(db) {
 
       // === Каталог товаров ===
 if (p === '/api/products' && req.method === 'GET') {
-  const q = url.searchParams.get('q') || '';
-  const like = `%${q}%`;
+  const q = (url.searchParams.get('q') || '').toLowerCase();
   const rows = db.prepare(`SELECT id, name, art, created_at, updated_at 
                            FROM products 
-                           WHERE LOWER(name) LIKE LOWER(?) OR LOWER(art) LIKE LOWER(?)
-                           ORDER BY updated_at DESC`).all(like, like);
-  
+                           WHERE name_lower LIKE ? OR art_lower LIKE ?
+                           ORDER BY updated_at DESC`).all(`%${q}%`, `%${q}%`);
+  // ... остальное (offers) без изменений
   const products = rows.map((prod) => {
     const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
                                FROM product_offers
@@ -170,38 +169,37 @@ if (p === '/api/products' && req.method === 'GET') {
       }]))
     };
   });
-  
   return sendJson(res, 200, products);
 }
 
-      if (p === '/api/products' && req.method === 'POST') {
-        const raw = await readBody(req);
-        let body;
-        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-        
-        if (!body || typeof body !== 'object' || !body.name || typeof body.name !== 'string') {
-          return sendJson(res, 400, { error: 'name is required' });
-        }
-        
-        const id = body.id || randomUUID();
-        const { name, art = '', offers = {} } = body;
-        
-        const insertProduct = db.transaction(() => {
-          db.prepare(`INSERT INTO products(id, name, art) VALUES (?, ?, ?)`).run(id, name, art);
-          
-          for (const [cid, offer] of Object.entries(offers)) {
-            db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
-                        VALUES (?, ?, ?, ?, ?, ?)`).run(
-              id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
-            );
-          }
-          
-          return db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
-        });
-        
-        const product = insertProduct();
-        return sendJson(res, 201, product);
-      }
+if (p === '/api/products' && req.method === 'POST') {
+  const raw = await readBody(req);
+  let body;
+  try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+  if (!body || typeof body !== 'object' || !body.name || typeof body.name !== 'string') {
+    return sendJson(res, 400, { error: 'name is required' });
+  }
+  const id = body.id || randomUUID();
+  const { name, art = '', offers = {} } = body;
+  const nameLower = name.toLowerCase();
+  const artLower = art.toLowerCase();
+  
+  const insertProduct = db.transaction(() => {
+    db.prepare(`INSERT INTO products(id, name, art, name_lower, art_lower) VALUES (?, ?, ?, ?, ?)`)
+      .run(id, name, art, nameLower, artLower);
+    // ... остальное без изменений (offers)
+    for (const [cid, offer] of Object.entries(offers)) {
+      db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
+                  VALUES (?, ?, ?, ?, ?, ?)`).run(
+        id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
+      );
+    }
+    return db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
+  });
+  
+  const product = insertProduct();
+  return sendJson(res, 201, product);
+}
 
       if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'PUT') {
         const id = p.split('/').pop();
@@ -215,14 +213,17 @@ if (p === '/api/products' && req.method === 'GET') {
         const { name, art, offers } = body;
         
         const updateProduct = db.transaction(() => {
-          if (name !== undefined || art !== undefined) {
-            const fields = [];
-            const values = [];
-            if (name !== undefined) { fields.push('name = ?'); values.push(name); }
-            if (art !== undefined) { fields.push('art = ?'); values.push(art); }
-            values.push(id);
-            db.prepare(`UPDATE products SET ${fields.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...values);
-          }
+if (name !== undefined || art !== undefined) {
+  const existing_row = db.prepare('SELECT name, art FROM products WHERE id = ?').get(id);
+  const newName = name !== undefined ? name : existing_row.name;
+  const newArt = art !== undefined ? art : existing_row.art;
+  db.prepare(`UPDATE products 
+              SET name = ?, art = ?, 
+                  name_lower = LOWER(?), art_lower = LOWER(?),
+                  updated_at = datetime('now') 
+              WHERE id = ?`)
+    .run(newName, newArt, newName.toLowerCase(), newArt.toLowerCase(), id);
+}
           
           if (offers && typeof offers === 'object') {
             for (const [cid, offer] of Object.entries(offers)) {

@@ -5,6 +5,7 @@ import { join, normalize, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
+import { groupCalc } from './js/calc.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = process.env.SVOD_HOST || '127.0.0.1';
@@ -147,89 +148,89 @@ export function createApp(db) {
       const p = url.pathname;
 
       // === Каталог товаров ===
-if (p === '/api/products' && req.method === 'GET') {
-  const q = (url.searchParams.get('q') || '').toLowerCase();
-  const rows = db.prepare(`SELECT id, name, art, created_at, updated_at 
-                           FROM products 
-                           WHERE name_lower LIKE ? OR art_lower LIKE ?
-                           ORDER BY updated_at DESC`).all(`%${q}%`, `%${q}%`);
-  // ... остальное (offers) без изменений
-  const products = rows.map((prod) => {
-    const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
-                               FROM product_offers
-                               WHERE product_id = ?`).all(prod.id);
-    return {
-      ...prod,
-      offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
-        name: o.name,
-        art: o.art,
-        url: o.url,
-        lastPrice: o.last_price,
-        lastSeen: o.last_seen
-      }]))
-    };
-  });
-  return sendJson(res, 200, products);
-}
+      if (p === '/api/products' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        const like = `%${q}%`;
+        const rows = db.prepare(`SELECT id, name, art, created_at, updated_at
+                                 FROM products
+                                 WHERE name_lower LIKE ? OR art_lower LIKE ?
+                                 ORDER BY updated_at DESC`).all(like, like);
 
-if (p === '/api/products' && req.method === 'POST') {
-  const raw = await readBody(req);
-  let body;
-  try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-  if (!body || typeof body !== 'object' || !body.name || typeof body.name !== 'string') {
-    return sendJson(res, 400, { error: 'name is required' });
-  }
-  const id = body.id || randomUUID();
-  const { name, art = '', offers = {} } = body;
-  const nameLower = name.toLowerCase();
-  const artLower = art.toLowerCase();
-  
-  const insertProduct = db.transaction(() => {
-    db.prepare(`INSERT INTO products(id, name, art, name_lower, art_lower) VALUES (?, ?, ?, ?, ?)`)
-      .run(id, name, art, nameLower, artLower);
-    // ... остальное без изменений (offers)
-    for (const [cid, offer] of Object.entries(offers)) {
-      db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
-                  VALUES (?, ?, ?, ?, ?, ?)`).run(
-        id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
-      );
-    }
-    return db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
-  });
-  
-  const product = insertProduct();
-  return sendJson(res, 201, product);
-}
+        const products = rows.map((prod) => {
+          const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
+                                     FROM product_offers
+                                     WHERE product_id = ?`).all(prod.id);
+          return {
+            ...prod,
+            offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
+              name: o.name,
+              art: o.art,
+              url: o.url,
+              lastPrice: o.last_price,
+              lastSeen: o.last_seen
+            }]))
+          };
+        });
+
+        return sendJson(res, 200, products);
+      }
+
+      if (p === '/api/products' && req.method === 'POST') {
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        if (!body || typeof body !== 'object' || !body.name || typeof body.name !== 'string') {
+          return sendJson(res, 400, { error: 'name is required' });
+        }
+        const id = body.id || randomUUID();
+        const { name, art = '', offers = {} } = body;
+        const nameLower = name.toLowerCase();
+        const artLower = art.toLowerCase();
+
+        const insertProduct = db.transaction(() => {
+          db.prepare(`INSERT INTO products(id, name, art, name_lower, art_lower) VALUES (?, ?, ?, ?, ?)`)
+            .run(id, name, art, nameLower, artLower);
+          for (const [cid, offer] of Object.entries(offers)) {
+            db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
+                        VALUES (?, ?, ?, ?, ?, ?)`).run(
+              id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
+            );
+          }
+          return db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
+        });
+
+        const product = insertProduct();
+        return sendJson(res, 201, product);
+      }
 
       if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'PUT') {
         const id = p.split('/').pop();
         const raw = await readBody(req);
         let body;
         try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-        
+
         const existing = db.prepare(`SELECT id FROM products WHERE id = ?`).get(id);
         if (!existing) return sendJson(res, 404, { error: 'product not found' });
-        
+
         const { name, art, offers } = body;
-        
+
         const updateProduct = db.transaction(() => {
-if (name !== undefined || art !== undefined) {
-  const existing_row = db.prepare('SELECT name, art FROM products WHERE id = ?').get(id);
-  const newName = name !== undefined ? name : existing_row.name;
-  const newArt = art !== undefined ? art : existing_row.art;
-  db.prepare(`UPDATE products 
-              SET name = ?, art = ?, 
-                  name_lower = LOWER(?), art_lower = LOWER(?),
-                  updated_at = datetime('now') 
-              WHERE id = ?`)
-    .run(newName, newArt, newName.toLowerCase(), newArt.toLowerCase(), id);
-}
-          
+          if (name !== undefined || art !== undefined) {
+            const cur = db.prepare('SELECT name, art FROM products WHERE id = ?').get(id);
+            const newName = name !== undefined ? name : cur.name;
+            const newArt = art !== undefined ? art : cur.art;
+            db.prepare(`UPDATE products
+                        SET name = ?, art = ?, name_lower = ?, art_lower = ?, updated_at = datetime('now')
+                        WHERE id = ?`)
+              .run(newName, newArt, newName.toLowerCase(), newArt.toLowerCase(), id);
+          }
+
           if (offers && typeof offers === 'object') {
             for (const [cid, offer] of Object.entries(offers)) {
-              const existing_offer = db.prepare(`SELECT product_id FROM product_offers WHERE product_id = ? AND contractor_id = ?`).get(id, cid);
-              if (existing_offer) {
-                db.prepare(`UPDATE product_offers 
+              const has = db.prepare(`SELECT product_id FROM product_offers
+                                      WHERE product_id = ? AND contractor_id = ?`).get(id, cid);
+              if (has) {
+                db.prepare(`UPDATE product_offers
                             SET name = ?, art = ?, url = ?, last_price = ?, last_seen = datetime('now')
                             WHERE product_id = ? AND contractor_id = ?`).run(
                   offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0, id, cid
@@ -242,7 +243,7 @@ if (name !== undefined || art !== undefined) {
               }
             }
           }
-          
+
           const product = db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
           const offersList = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
                                          FROM product_offers WHERE product_id = ?`).all(id);
@@ -257,9 +258,42 @@ if (name !== undefined || art !== undefined) {
             }]))
           };
         });
-        
+
         const product = updateProduct();
         return sendJson(res, 200, product);
+      }
+
+      // === Группы аналогов ===
+      if (p === '/api/groups' && req.method === 'GET') {
+        const { state } = getState(db);
+        if (!state) return sendJson(res, 200, []);
+        return sendJson(res, 200, groupCalc(state));
+      }
+
+      if (p.match(/^\/api\/positions\/[^/]+\/group$/) && req.method === 'PUT') {
+        const id = decodeURIComponent(p.split('/')[3]);
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        if (!body || typeof body !== 'object' || !('group_id' in body)) {
+          return sendJson(res, 400, { error: 'group_id is required (string or null)' });
+        }
+        const gid = body.group_id;
+        if (gid !== null && (typeof gid !== 'string' || gid.trim() === '')) {
+          return sendJson(res, 400, { error: 'group_id must be a non-empty string or null' });
+        }
+
+        const { state } = getState(db);
+        if (!state || !Array.isArray(state.positions)) return sendJson(res, 409, { error: 'state is empty' });
+        const pos = state.positions.find((x) => x.id === id);
+        if (!pos) return sendJson(res, 404, { error: 'position not found' });
+        if (gid !== null && pos.section === 'discounts') {
+          return sendJson(res, 400, { error: 'discounts cannot be grouped' });
+        }
+
+        pos.group_id = gid;
+        setState(db, state);
+        return sendJson(res, 200, pos);
       }
 
       // === Прочие эндпоинты ===

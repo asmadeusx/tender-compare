@@ -1,0 +1,156 @@
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { join, normalize, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const HOST = process.env.SVOD_HOST || '127.0.0.1';
+const PORT = Number(process.env.SVOD_PORT ?? 8787);
+const DB_PATH = process.env.SVOD_DB || join(ROOT, 'db', 'tender.sqlite');
+const BODY_LIMIT = 5 * 1024 * 1024; // 5 МБ на снимок состояния хватит с запасом
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json'
+};
+
+// Белый список статики верхнего уровня. Всё остальное (db/, .git/,
+// node_modules/, server.js, package.json, tests/) наружу не отдаётся.
+const STATIC_ALLOWED = new Set(['index.html', 'css', 'js', 'vendor', 'examples']);
+
+export function openDb(dbPath = DB_PATH) {
+  if (dbPath !== ':memory:') {
+    const dir = join(dbPath, '..');
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  }
+  const db = new Database(dbPath);
+  db.pragma('journal_mode = WAL');   // свойство файла БД — ставим здесь, не в схеме
+  db.pragma('foreign_keys = ON');
+  db.exec(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8')); // идемпотентно
+  return db;
+}
+
+export function getState(db) {
+  const row = db.prepare("SELECT value, updated_at FROM kv_state WHERE key = 'state'").get();
+  if (!row) return { state: null, updated_at: null };
+  return { state: JSON.parse(row.value), updated_at: row.updated_at };
+}
+
+export function setState(db, state) {
+  db.prepare(`INSERT INTO kv_state(key, value) VALUES ('state', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                             updated_at = datetime('now')`)
+    .run(JSON.stringify(state));
+  return getState(db);
+}
+
+function sendJson(res, code, payload) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > BODY_LIMIT) {
+        reject(Object.assign(new Error('payload too large'), { code: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function serveStatic(res, pathname, method) {
+  const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  // Осознанно НЕ декодируем %2e%2e: нормализуем как есть, побег наружу невозможен.
+  const nrel = normalize(rel).replace(/\\/g, '/');
+  if (nrel.startsWith('..') || nrel.startsWith('/')) return sendJson(res, 403, { error: 'forbidden' });
+  const top = nrel.split('/')[0];
+  if (!STATIC_ALLOWED.has(top)) return sendJson(res, 404, { error: 'not found' });
+  const full = join(ROOT, nrel);
+  let st;
+  try { st = await stat(full); } catch { return sendJson(res, 404, { error: 'not found' }); }
+  if (!st.isFile()) return sendJson(res, 404, { error: 'not found' });
+  res.writeHead(200, {
+    'Content-Type': MIME[extname(full).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': 'no-cache'
+  });
+  if (method === 'HEAD') return res.end();
+  res.end(await readFile(full));
+}
+
+export function createApp(db) {
+  return createServer(async (req, res) => {
+    const t0 = Date.now();
+    res.on('finish', () => console.log(`[svod] ${req.method} ${req.url} → ${res.statusCode} (${Date.now() - t0}ms)`));
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const p = url.pathname;
+
+      if (p === '/api/health' && req.method === 'GET') {
+        const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+        return sendJson(res, 200, { ok: true, schema_version: v ? Number(v.value) : null });
+      }
+      if (p === '/api/state' && req.method === 'GET') {
+        return sendJson(res, 200, getState(db));
+      }
+      if (p === '/api/state' && req.method === 'PUT') {
+        const raw = await readBody(req);
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return sendJson(res, 400, { error: 'state must be an object' });
+        }
+        return sendJson(res, 200, setState(db, parsed));
+      }
+      if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' });
+      return await serveStatic(res, p, req.method);
+    } catch (err) {
+      const code = err.code === 413 ? 413 : 500;
+      return sendJson(res, code, { error: code === 413 ? 'payload too large' : 'internal error' });
+    }
+  });
+}
+
+export function startServer({ host = HOST, port = PORT, dbPath = DB_PATH } = {}) {
+  const db = openDb(dbPath);
+  const server = createApp(db);
+  return new Promise((resolve) => {
+    server.listen(port, host, () => resolve({ server, db, port: server.address().port }));
+  });
+}
+
+const isDirectRun = process.argv[1] &&
+  normalize(fileURLToPath(import.meta.url)) === normalize(process.argv[1]);
+
+if (isDirectRun) {
+  const { server, db, port } = await startServer();
+  console.log(`[svod] http://${HOST}:${port} · db: ${DB_PATH}`);
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      server.close(() => { db.close(); process.exit(0); });
+      setTimeout(() => process.exit(0), 2000).unref();
+    });
+  }
+}

@@ -49,12 +49,15 @@ test('loadState: нет ни сервера, ни localStorage → null', async 
 });
 
 test('saveState: успешный PUT на сервер', async () => {
-  mock.method(globalThis, 'fetch', async () => new Response('ok', { status: 200 }));
+  const fetchMock = mock.method(globalThis, 'fetch', async () => new Response('ok', { status: 200 }));
   const ok = await saveState({ contractors: [], positions: [] });
   assert.equal(ok, true);
-  const call = mock.calls(globalThis.fetch)[0];
-  assert.equal(call.arguments[0], '/api/state');
-  assert.equal(call.arguments[1].method, 'PUT');
+  assert.equal(fetchMock.mock.calls.length, 1);
+  const [url, opts] = fetchMock.mock.calls[0].arguments;
+  assert.equal(url, '/api/state');
+  assert.equal(opts.method, 'PUT');
+  assert.match(opts.headers['Content-Type'], /application\/json/);
+  assert.deepEqual(JSON.parse(opts.body), { contractors: [], positions: [] });
 });
 
 test('saveState: сервер упал → фолбэк в localStorage', async () => {

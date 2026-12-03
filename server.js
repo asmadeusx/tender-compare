@@ -163,6 +163,122 @@ export function createApp(db) {
         }
         return sendJson(res, 200, setState(db, parsed));
       }
+
+      // === Каталог товаров ===
+      if (p === '/api/products' && req.method === 'GET') {
+        const q = url.searchParams.get('q') || '';
+        const rows = db.prepare(`SELECT id, name, art, created_at, updated_at 
+                           FROM products 
+                           WHERE name LIKE ? OR art LIKE ?
+                           ORDER BY updated_at DESC`).all(`%${q}%`, `%${q}%`);
+
+        // Подгружаем offers для каждого товара
+        const products = rows.map((prod) => {
+          const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
+                               FROM product_offers
+                               WHERE product_id = ?`).all(prod.id);
+          return {
+            ...prod,
+            offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
+              name: o.name,
+              art: o.art,
+              url: o.url,
+              lastPrice: o.last_price,
+              lastSeen: o.last_seen
+            }]))
+          };
+        });
+
+        return sendJson(res, 200, products);
+      }
+
+      if (p === '/api/products' && req.method === 'POST') {
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+
+        const id = body.id || require('node:crypto').randomUUID();
+        const { name, art = '', offers = {} } = body;
+
+        if (!name || typeof name !== 'string') {
+          return sendJson(res, 400, { error: 'name is required' });
+        }
+
+        const insertProduct = db.transaction(() => {
+          db.prepare(`INSERT INTO products(id, name, art) VALUES (?, ?, ?)`).run(id, name, art);
+
+          for (const [cid, offer] of Object.entries(offers)) {
+            db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
+                  VALUES (?, ?, ?, ?, ?, ?)`).run(
+              id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
+            );
+          }
+
+          return db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
+        });
+
+        const product = insertProduct();
+        return sendJson(res, 201, product);
+      }
+
+      if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'PUT') {
+        const id = p.split('/').pop();
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+
+        const existing = db.prepare(`SELECT id FROM products WHERE id = ?`).get(id);
+        if (!existing) return sendJson(res, 404, { error: 'product not found' });
+
+        const { name, art, offers } = body;
+
+        const updateProduct = db.transaction(() => {
+          if (name !== undefined || art !== undefined) {
+            const fields = [];
+            const values = [];
+            if (name !== undefined) { fields.push('name = ?'); values.push(name); }
+            if (art !== undefined) { fields.push('art = ?'); values.push(art); }
+            values.push(id);
+            db.prepare(`UPDATE products SET ${fields.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...values);
+          }
+
+          if (offers && typeof offers === 'object') {
+            for (const [cid, offer] of Object.entries(offers)) {
+              const existing_offer = db.prepare(`SELECT product_id FROM product_offers WHERE product_id = ? AND contractor_id = ?`).get(id, cid);
+              if (existing_offer) {
+                db.prepare(`UPDATE product_offers 
+                      SET name = ?, art = ?, url = ?, last_price = ?, last_seen = datetime('now')
+                      WHERE product_id = ? AND contractor_id = ?`).run(
+                  offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0, id, cid
+                );
+              } else {
+                db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
+                      VALUES (?, ?, ?, ?, ?, ?)`).run(
+                  id, cid, offer.name || '', offer.art || '', offer.url || '', offer.lastPrice || 0
+                );
+              }
+            }
+          }
+
+          const product = db.prepare(`SELECT id, name, art, created_at, updated_at FROM products WHERE id = ?`).get(id);
+          const offersList = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
+                                   FROM product_offers WHERE product_id = ?`).all(id);
+          return {
+            ...product,
+            offers: Object.fromEntries(offersList.map((o) => [o.contractor_id, {
+              name: o.name,
+              art: o.art,
+              url: o.url,
+              lastPrice: o.last_price,
+              lastSeen: o.last_seen
+            }]))
+          };
+        });
+
+        const product = updateProduct();
+        return sendJson(res, 200, product);
+      }
+
       if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' });
       return await serveStatic(res, p, req.method);

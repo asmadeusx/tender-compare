@@ -7,93 +7,90 @@ import { startServer } from '../server.js';
 
 let ctx, base, tmp;
 
-const seedState = {
-  contractors: [
-    { id: 'c-dns', name: 'DNS', color: '#FFB224', note: '', ord: 0 },
-    { id: 'c-cit', name: 'CIT', color: '#4D8DFF', note: '', ord: 1 }
-  ],
+const initialState = {
+  contractors: [{ id: 'c-dns', name: 'DNS' }, { id: 'c-cit', name: 'CIT' }],
   positions: [
-    { id: 'a1', section: 'components', name: 'БП Brand1', qty: 1, unit: 'шт', note: '', delivery: false, ord: 0,
-      offers: { 'c-dns': { name: 'x', art: '', url: '', price: 4000 }, 'c-cit': { name: 'x', art: '', url: '', price: 4100 } } },
-    { id: 'a2', section: 'components', name: 'БП Brand2', qty: 1, unit: 'шт', note: '', delivery: false, ord: 1,
-      offers: { 'c-dns': { name: 'x', art: '', url: '', price: 4200 }, 'c-cit': { name: 'x', art: '', url: '', price: 4000 } } },
-    { id: 'd1', section: 'discounts', name: 'Скидка', qty: 1, unit: '—', note: '', delivery: false, ord: 2,
-      offers: { 'c-cit': { name: 'x', art: '', url: '', price: 1000 } } }
+    { id: 'p1', section: 'components', name: 'БП Brand1', qty: 1, unit: 'шт', delivery: false,
+      offers: { 'c-dns': { name: 'a', art: '', url: '', price: 4000 }, 'c-cit': { name: 'b', art: '', url: '', price: 4100 } } },
+    { id: 'p2', section: 'components', name: 'БП Brand2', qty: 1, unit: 'шт', delivery: false,
+      offers: { 'c-dns': { name: 'c', art: '', url: '', price: 4200 }, 'c-cit': { name: 'd', art: '', url: '', price: 4000 } } },
+    { id: 'p3', section: 'discounts', name: 'Скидка', qty: 1, unit: '—',
+      offers: { 'c-cit': { name: 'e', art: '', url: '', price: 500 } } }
   ]
 };
 
-const putGroup = (pid, gid) => fetch(`${base}/api/positions/${pid}/group`, {
+const putJson = (url, body) => fetch(url, {
   method: 'PUT',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ group_id: gid })
+  body: JSON.stringify(body)
 });
+
+const cleanup = (t, c) => {
+  try { c?.server.close(); } catch {}
+  try { c?.db.close(); } catch {}
+  rmSync(t, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+};
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'svod-groups-'));
   ctx = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmp, 'test.sqlite') });
   base = `http://127.0.0.1:${ctx.port}`;
+  await putJson(`${base}/api/state`, initialState);
 });
 
-after(() => {
-  try { ctx?.server.close(); } catch {}
-  try { ctx?.db.close(); } catch {}
-  rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-});
+after(() => cleanup(tmp, ctx));
 
-test('GET /api/groups: пустое состояние → пустой список', async () => {
+test('GET /api/groups: пусто, пока групп нет', async () => {
   const res = await fetch(`${base}/api/groups`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), []);
 });
 
-test('PUT group: пустое состояние → 409', async () => {
-  const res = await putGroup('a1', 'g1');
-  assert.equal(res.status, 409);
-});
-
-test('засеиваем состояние', async () => {
-  const res = await fetch(`${base}/api/state`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(seedState)
-  });
+test('PUT group: назначение группы видно в GET /api/groups', async () => {
+  let res = await putJson(`${base}/api/positions/p1/group`, { group_id: 'g-bp' });
   assert.equal(res.status, 200);
-});
-
-test('PUT group: назначает группе позицию', async () => {
-  const res = await putGroup('a1', 'g1');
+  res = await putJson(`${base}/api/positions/p2/group`, { group_id: 'g-bp' });
   assert.equal(res.status, 200);
-  const pos = await res.json();
-  assert.equal(pos.group_id, 'g1');
-});
-
-test('PUT group: скидки не группируются → 400', async () => {
-  const res = await putGroup('d1', 'g1');
-  assert.equal(res.status, 400);
-});
-
-test('PUT group: несуществующая позиция → 404', async () => {
-  const res = await putGroup('nope', 'g1');
-  assert.equal(res.status, 404);
-});
-
-test('PUT group: невалидный group_id → 400', async () => {
-  const res = await putGroup('a2', 123);
-  assert.equal(res.status, 400);
-});
-
-test('GET /api/groups: группа собирается после назначения обеих позиций', async () => {
-  await putGroup('a2', 'g1');
   const groups = await (await fetch(`${base}/api/groups`)).json();
   assert.equal(groups.length, 1);
-  assert.deepEqual(groups[0].positionIds, ['a1', 'a2']);
+  assert.equal(groups[0].id, 'g-bp');
+  assert.deepEqual(groups[0].positionIds, ['p1', 'p2']);
   assert.equal(groups[0].per['c-dns'], 4000);
   assert.equal(groups[0].per['c-cit'], 4000);
 });
 
-test('PUT group: снятие группы убирает её из списка', async () => {
-  const res = await putGroup('a1', null);
+test('PUT group: null выводит позицию из группы', async () => {
+  const res = await putJson(`${base}/api/positions/p2/group`, { group_id: null });
   assert.equal(res.status, 200);
-  const groups = await (await fetch(`${base}/api/groups`)).json();
-  assert.deepEqual(groups, []);
+  assert.equal((await res.json()).group_id, null);
+  // группа из одной позиции вырождается и не показывается
+  assert.deepEqual(await (await fetch(`${base}/api/groups`)).json(), []);
+});
+
+test('PUT group: скидки группировать нельзя → 400', async () => {
+  const res = await putJson(`${base}/api/positions/p3/group`, { group_id: 'g-bp' });
+  assert.equal(res.status, 400);
+});
+
+test('PUT group: неизвестная позиция → 404', async () => {
+  const res = await putJson(`${base}/api/positions/nope/group`, { group_id: 'g' });
+  assert.equal(res.status, 404);
+});
+
+test('PUT group: невалидный group_id → 400', async () => {
+  assert.equal((await putJson(`${base}/api/positions/p1/group`, { group_id: 42 })).status, 400);
+  assert.equal((await putJson(`${base}/api/positions/p1/group`, { group_id: '   ' })).status, 400);
+  assert.equal((await putJson(`${base}/api/positions/p1/group`, {})).status, 400);
+});
+
+test('GET /api/groups: нет состояния → пустой список, не ошибка', async () => {
+  const tmp2 = mkdtempSync(join(tmpdir(), 'svod-groups-empty-'));
+  const ctx2 = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmp2, 'empty.sqlite') });
+  try {
+    const res = await fetch(`http://127.0.0.1:${ctx2.port}/api/groups`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), []);
+  } finally {
+    cleanup(tmp2, ctx2);
+  }
 });

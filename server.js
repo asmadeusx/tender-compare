@@ -263,38 +263,37 @@ export function createApp(db) {
         return sendJson(res, 200, product);
       }
 
-      // === Группы аналогов ===
-      if (p === '/api/groups' && req.method === 'GET') {
-        const { state } = getState(db);
-        if (!state) return sendJson(res, 200, []);
-        return sendJson(res, 200, groupCalc(state));
-      }
+  // === Группы аналогов ===
+  if (p === '/api/groups' && req.method === 'GET') {
+    const { state } = getState(db);
+    if (!state) return sendJson(res, 200, []);
+    return sendJson(res, 200, groupCalc(state));
+  }
 
-      if (p.match(/^\/api\/positions\/[^/]+\/group$/) && req.method === 'PUT') {
-        const id = decodeURIComponent(p.split('/')[3]);
-        const raw = await readBody(req);
-        let body;
-        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-        if (!body || typeof body !== 'object' || !('group_id' in body)) {
-          return sendJson(res, 400, { error: 'group_id is required (string or null)' });
-        }
-        const gid = body.group_id;
-        if (gid !== null && (typeof gid !== 'string' || gid.trim() === '')) {
-          return sendJson(res, 400, { error: 'group_id must be a non-empty string or null' });
-        }
-
-        const { state } = getState(db);
-        if (!state || !Array.isArray(state.positions)) return sendJson(res, 409, { error: 'state is empty' });
-        const pos = state.positions.find((x) => x.id === id);
-        if (!pos) return sendJson(res, 404, { error: 'position not found' });
-        if (gid !== null && pos.section === 'discounts') {
-          return sendJson(res, 400, { error: 'discounts cannot be grouped' });
-        }
-
-        pos.group_id = gid;
-        setState(db, state);
-        return sendJson(res, 200, pos);
-      }
+  const groupRoute = p.match(/^\/api\/positions\/([^/]+)\/group$/);
+  if (groupRoute && req.method === 'PUT') {
+    const id = decodeURIComponent(groupRoute[1]);
+    const raw = await readBody(req);
+    let body;
+    try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+    if (!body || typeof body !== 'object' || !('group_id' in body)) {
+      return sendJson(res, 400, { error: 'group_id is required' });
+    }
+    const gid = body.group_id;
+    if (gid !== null && (typeof gid !== 'string' || gid.trim() === '' || gid.length > 100)) {
+      return sendJson(res, 400, { error: 'group_id must be null or non-empty string' });
+    }
+    const { state } = getState(db);
+    if (!state) return sendJson(res, 404, { error: 'state not found' });
+    const pos = (state.positions || []).find((x) => x.id === id);
+    if (!pos) return sendJson(res, 404, { error: 'position not found' });
+    if (gid && pos.section === 'discounts') {
+      return sendJson(res, 400, { error: 'discounts cannot be grouped' });
+    }
+    if (gid) pos.group_id = gid.trim(); else delete pos.group_id;
+    setState(db, state);
+    return sendJson(res, 200, { id, group_id: pos.group_id ?? null });
+  }
 
       // === Прочие эндпоинты ===
       if (p === '/api/health' && req.method === 'GET') {

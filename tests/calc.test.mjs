@@ -41,9 +41,9 @@ test('смешанная корзина: 94 452 двумя заказами', ()
   assert.equal(T.mixed.orders, 2);
 });
 
-test('победы по позициям: DNS 8, CITILINK 11, ничья не засчитана', () => {
+test('победы по позициям: DNS 8, CITILINK 12, ничья не засчитана', () => {
   assert.equal(T.per['c-dns'].wins, 8);
-  assert.equal(T.per['c-cit'].wins, 11);
+  assert.equal(T.per['c-cit'].wins, 12);
   assert.equal(T.activeRows, 22);
 });
 

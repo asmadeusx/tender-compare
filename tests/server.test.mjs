@@ -24,7 +24,7 @@ test('health: ok и версия схемы', async () => {
   assert.equal(r.status, 200);
   const j = await r.json();
   assert.equal(j.ok, true);
-  assert.equal(j.schema_version, 1);
+  assert.equal(j.schema_version, 2);
 });
 
 test('state: PUT затем GET возвращает то же самое', async () => {

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,33 @@ export function openDb(dbPath = DB_PATH) {
   db.pragma('journal_mode = WAL');   // свойство файла БД — ставим здесь, не в схеме
   db.pragma('foreign_keys = ON');
   db.exec(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8')); // идемпотентно
+  runMigrations(db);
   return db;
+}
+
+const MIGRATIONS_DIR = join(ROOT, 'db', 'migrations');
+
+// Применяет миграции db/migrations/NNN_*.sql по порядку, пропуская уже
+// применённые (номер <= schema_version). Каждая — в своей транзакции.
+export function runMigrations(db, dir = MIGRATIONS_DIR) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+  let version = row ? Number(row.value) : 1;
+  const files = readdirSync(dir)
+    .filter((f) => /^\d+.*\.sql$/.test(f))
+    .sort((a, b) => Number(/^\d+/.exec(a)[0]) - Number(/^\d+/.exec(b)[0]));
+  for (const file of files) {
+    const n = Number(/^\d+/.exec(file)[0]);
+    if (n <= version) continue;
+    const sql = readFileSync(join(dir, file), 'utf8');
+    db.transaction(() => {
+      db.exec(sql);
+      db.prepare(`INSERT INTO meta(key, value) VALUES ('schema_version', ?)
+                  ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(n));
+    })();
+    version = n;
+    console.log(`[svod] migration applied: ${file}`);
+  }
+  return version;
 }
 
 export function getState(db) {

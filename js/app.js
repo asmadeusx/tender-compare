@@ -611,17 +611,17 @@ function bind() {
   }
 })();
 
-/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only) ============ */
+/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only, устойчив к перерисовке) ============ */
 (function bindReset() {
-  let tries = 0;
-  const wait = setInterval(() => {
-    tries += 1;
-    const anchor = document.querySelector('[data-action="server-backup"]');
-    if (anchor) { clearInterval(wait); setup(anchor); }
-    else if (tries > 50) clearInterval(wait);
-  }, 100);
+  const ANCHOR_SELECTOR = '[data-action="server-backup"]';
+  const BTN_SELECTOR = '[data-action="reset"]';
+  let observer = null;
 
-  function setup(anchor) {
+  function ensureButton() {
+    const anchor = document.querySelector(ANCHOR_SELECTOR);
+    if (!anchor) return;
+    if (anchor.parentNode.querySelector(BTN_SELECTOR)) return; // уже есть
+
     const btn = anchor.cloneNode(true);
     btn.dataset.action = 'reset';
     const bLab = btn.querySelector('.mi-t') || btn;
@@ -630,15 +630,37 @@ function bind() {
     if (bSub) bSub.textContent = 'Очистка данных, каталога или заводской сброс';
     btn.style.color = 'var(--red, #ff5063)';
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
-
-    document.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-action="reset"]');
-      if (!t) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      openResetModal();
-    });
   }
+
+  function setupObserver() {
+    const anchor = document.querySelector(ANCHOR_SELECTOR);
+    if (!anchor || observer) return;
+    observer = new MutationObserver(() => {
+      if (!anchor.parentNode) { observer.disconnect(); observer = null; return; }
+      ensureButton();
+    });
+    observer.observe(anchor.parentNode, { childList: true });
+  }
+
+  function init() {
+    let tries = 0;
+    const wait = setInterval(() => {
+      tries += 1;
+      const anchor = document.querySelector(ANCHOR_SELECTOR);
+      if (anchor) { clearInterval(wait); ensureButton(); setupObserver(); }
+      else if (tries > 50) clearInterval(wait);
+    }, 100);
+  }
+
+  init();
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest(BTN_SELECTOR);
+    if (!t) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openResetModal();
+  });
 
   function openResetModal() {
     const body = `

@@ -513,3 +513,26 @@ function bind() {
     runTour({ onDemo: true });
   }
 })();
+
+/* ============ ТУР: ПРЯМАЯ ПРИВЯЗКА (append-only; не зависит от bind() и имён data-action) ============ */
+(function bindTourDirect() {
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.side button');
+    if (!btn || !(btn.textContent || '').includes('Обучение')) return;
+    if (typeof tourActive !== 'undefined' && tourActive) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // делегированная цепочка этот клик не увидит
+    console.log('[svod] tour button clicked');
+    if ((mgr.getState().positions || []).length === 0) {
+      openModal(`<h2>🎓 Обучение на демо</h2><p class="m-text">Тендер пуст. Обучение идёт на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p><div class="m-actions"><button class="btn" data-action="modal-close">Отмена</button><button class="btn btn-primary" data-action="confirm-yes">Начать обучение</button></div>`, {
+        type: 'confirm',
+        onYes: () => {
+          mgr.setState(makeDemoState(), 'Демо для обучения');
+          runTour({ restoreEmpty: true });
+        }
+      });
+    } else {
+      runTour({});
+    }
+  });
+})();

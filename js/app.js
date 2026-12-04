@@ -528,13 +528,16 @@ function bind() {
     const isEmpty = (st.positions || []).length === 0;
     const isDemo = isDemoState(st);
     if (isEmpty) {
-      openModal(`<h2>🎓 Обучение на демо</h2><p class="m-text">Тендер пуст. Обучение идёт на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p><div class="m-actions"><button class="btn" data-action="modal-close">Отмена</button><button class="btn btn-primary" data-action="confirm-yes">Начать обучение</button></div>`, {
-        type: 'confirm',
-        onYes: () => {
+      // openModal(title, body, onOk): title — текст (экранируется в <h2>),
+      // body — HTML без своих кнопок, onOk — колбэк встроенной «Подтвердить»
+      openModal(
+        '🎓 Обучение на демо',
+        '<p class="m-text">Тендер пуст. Обучение идёт на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p>',
+        () => {
           mgr.setState(makeDemoState(), 'Демо для обучения');
           runTour({ restoreEmpty: true });
         }
-      });
+      );
     } else {
       // демо-набор как состояние = тоже «подгружен обучением» → убрать после тура;
       // живые пользовательские данные не трогаем ни при каком завершении

@@ -8,8 +8,12 @@ echo ║         Свод тендеров — запуск               ║
 echo ╚══════════════════════════════════════════════╝
 echo.
 
-:: 0) чистим висящие с прошлого раза серверы этого проекта (не другие node!)
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'tender-compare' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" 2>nul
+:: 0) Освобождаем порт 8787
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8787 ^| findstr LISTENING') do (
+  echo [очистка] освобождаем порт 8787 (PID %%a)
+  taskkill /PID %%a /F >nul 2>&1
+)
+timeout /t 1 /nobreak >nul
 
 :: 1) ищем правильный Node: сначала через fnm, потом по каталогу fnm
 set "NODE="
@@ -59,5 +63,8 @@ echo Нажмите любую клавишу здесь, чтобы остан�
 echo.
 pause >nul
 
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'tender-compare' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" 2>nul
+:: При выходе убиваем сервер
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8787 ^| findstr LISTENING') do (
+  taskkill /PID %%a /F >nul 2>&1
+)
 exit /b 0

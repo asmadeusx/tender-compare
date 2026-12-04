@@ -212,6 +212,7 @@ async function serveStatic(res, pathname, method) {
 }
 
 export function createApp(db) {
+  let lastBackupWhen = 0; // монотонность имён: два снимка в одну секунду получают разные имена
   return createServer(async (req, res) => {
     const t0 = Date.now();
     res.on('finish', () => console.log(`[svod] ${req.method} ${req.url} → ${res.statusCode} (${Date.now() - t0}ms)`));
@@ -443,7 +444,10 @@ export function createApp(db) {
         const dbPath = db.name; // путь открытой БД, а не константа модуля — иначе тесты с tmp-БД ломаются
         if (!dbPath) return sendJson(res, 500, { error: 'in-memory db cannot be backed up' });
         try {
-          const r = createBackup(dbPath, bdir);
+          let when = Date.now();
+          if (when - lastBackupWhen < 1000) when = lastBackupWhen + 1000;
+          lastBackupWhen = when;
+          const r = createBackup(dbPath, bdir, new Date(when));
           const removed = rotateBackups(bdir);
           const st = statSync(r.file);
           return sendJson(res, 200, { ok: true, file: basename(r.file), bytes: st.size, at: st.mtime.toISOString(), rotated: removed.length });

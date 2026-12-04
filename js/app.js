@@ -600,10 +600,10 @@ function bind() {
           const r = await fetch('/api/backup', { method: 'POST' });
           const j = await r.json();
           if (!r.ok || !j.ok) throw new Error(j.error || 'server error');
-          showToast(`Бэкап создан: ${j.file}`, 'ok');
+          toast(`Бэкап создан: ${j.file}`, 'ok');
           refresh();
         } catch (err) {
-          showToast(`Не удалось создать бэкап: ${err.message}`, 'warn');
+          toast(`Не удалось создать бэкап: ${err.message}`, 'warn');
         }
       })();
     });
@@ -678,11 +678,11 @@ function bind() {
         console.log('[svod] reset final stage 2');
         try {
           if (backup) {
-            showToast('Создаю бэкап…', 'info');
+            toast('Создаю бэкап…', 'info');
             const br = await fetch('/api/backup', { method: 'POST' });
             const bj = await br.json();
             if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
-            showToast(`Бэкап создан: ${bj.file}`, 'ok');
+            toast(`Бэкап создан: ${bj.file}`, 'ok');
           }
           const r = await fetch('/api/reset', {
             method: 'POST',
@@ -692,10 +692,10 @@ function bind() {
           const j = await r.json();
           if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
           if (factory) { localStorage.removeItem('svod-tour-done'); localStorage.removeItem('svod-tour-active'); }
-          showToast('Сброс выполнен', 'ok');
+          toast('Сброс выполнен', 'ok');
           setTimeout(() => location.reload(), 800);
         } catch (err) {
-          showToast(`Ошибка сброса: ${err.message}`, 'warn');
+          toast(`Ошибка сброса: ${err.message}`, 'warn');
         }
       }), 0);
   };

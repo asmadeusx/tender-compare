@@ -4,7 +4,7 @@ import { StateManager, createEmptyState, validateState, uid } from './state.js';
 import { loadState, saveState, debounce } from './storage.js';
 import { makeDemoState } from './demo-data.js';
 import { totals, comparison, SECTIONS } from './calc.js';
-import { renderSide, renderCards, esc } from './contractors.js';
+import { renderSide, renderCards, esc, sideStructureKey, updateSide, updateCards } from './contractors.js';
 import { renderTable, renderPartial } from './table.js';
 import { openReport } from './report.js';
 import { fmtMoney } from './ui-logic.js';
@@ -15,6 +15,7 @@ const LS_PREFS = 'svod-prefs-v1';
 
 let mgr, view = { query: '', filter: 'all', sort: 'ord' };
 let selected = new Set(), views = [], catalog = [], drawerId = null, drawerMode = null, modalCb = null, dragId = null;
+let drawerDirty = false; // правки внутри drawer не пересчитывают карточки до его закрытия
 
 const prefs = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
 if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
@@ -40,15 +41,13 @@ function mutate(fn, label) {
   mgr.setState(next, label);
 }
 
-let drawerDirty = false;
-
 function render() {
   const s = mgr.getState();
   const T = totals(s);
   const cmp = comparison(s);
   $('#tender-title').textContent = s.title || 'Свод тендеров';
 
-  // Сайдбар: пересобираем только при смене структуры
+  // Сайдбар: пересобираем только при смене структуры (контрагенты/виды).
   const side = $('#side-nav');
   const key = sideStructureKey(s, views);
   if (side.dataset.key !== key) {
@@ -58,7 +57,8 @@ function render() {
     updateSide(side, s, T);
   }
 
-  // Карточки: не обновляем, пока drawer открыт и есть изменения
+  // Карточки: первый рендер полный, дальше точечное обновление.
+  // Пока drawer открыт и в нём правят — цифры не трогаем (обновим при закрытии).
   const cards = $('#cards');
   if (!cards.dataset.built) {
     cards.innerHTML = renderCards(s, T, cmp);
@@ -83,8 +83,8 @@ function toast(msg, withUndo = false, warn = false) {
   setTimeout(() => el.remove(), 6000);
 }
 
-// ВАЖНО: колбэк читает поля формы СИНХРОННО в первой строке, поэтому
-// closeModal() вызывается ПОСЛЕ cb(), а не до него.
+// Колбэк читает поля формы СИНХРОННО в первой строке, поэтому closeModal()
+// вызывается ПОСЛЕ cb(); cb() возвращает false при невалидном вводе.
 function openModal(title, body, onOk) {
   modalCb = onOk;
   $('#modal-root').innerHTML = `<div class="scrim" data-action="modal-cancel"></div>
@@ -138,17 +138,18 @@ function renderDrawer() {
       </div></div>`;
 }
 
-const closeDrawer = () => {
+function closeDrawer() {
+  const wasDirty = drawerDirty;
   drawerDirty = false;
   drawerId = null;
   drawerMode = null;
   $('#drawer-root').innerHTML = '';
-  // Принудительно обновляем карточки после закрытия drawer
-  const s = mgr.getState();
-  const T = totals(s);
-  const cmp = comparison(s);
-  updateCards($('#cards'), s, T, cmp);
-};
+  if (wasDirty) {
+    // Принудительно пересчитываем карточки после закрытия drawer.
+    const s = mgr.getState();
+    updateCards($('#cards'), s, totals(s), comparison(s));
+  }
+}
 
 function catList(q) {
   const s = q.toLowerCase();
@@ -213,25 +214,25 @@ function commitEdit(el) {
       else if (edit === 'url') o.url = v;
     }
   }, 'Правка');
-  drawerDirty = true; // откладываем пересчёт карточек до закрытия drawer
+  drawerDirty = true; // карточки обновятся при закрытии drawer
 }
 
 function bind() {
-document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-action]');
-  if (!t) {
-    const row = e.target.closest('tr.row');
-    const drawer = e.target.closest('.drawer');
-    if (drawer) return; // клик внутри drawer — не закрывать
-    if (row && !e.target.closest('input,button,select,.grip-dots')) {
-      drawerId = row.dataset.id;
-      drawerMode = 'row';
-      renderDrawer();
-    } else if (drawerMode === 'row' && drawerId) {
-      closeDrawer(); // клик вне drawer и вне строки — закрыть
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-action]');
+    if (!t) {
+      const row = e.target.closest('tr.row');
+      const drawer = e.target.closest('.drawer');
+      if (drawer) return; // клик внутри drawer — не закрывать
+      if (row && !e.target.closest('input,button,select,.grip-dots')) {
+        drawerId = row.dataset.id;
+        drawerMode = 'row';
+        renderDrawer();
+      } else if (drawerMode === 'row' && drawerId) {
+        closeDrawer(); // клик вне drawer — закрыть (и пересчитать карточки)
+      }
+      return;
     }
-    return;
-  }
     const a = t.dataset.action;
     if (a === 'undo') mgr.undo();
     else if (a === 'redo') mgr.redo();
@@ -261,7 +262,7 @@ document.addEventListener('click', (e) => {
       if (!name) { toast('Укажите название', false, true); return false; }
       const id = uid();
       mutate((s) => s.positions.push({ id, section: $('#np-sec').value, name, qty: Math.max(0, parseFloat($('#np-qty').value) || 0), unit: $('#np-unit').value || 'шт', note: '', delivery: false, ord: s.positions.length, offers: {} }), 'Новая позиция');
-      drawerId = id; drawerMode = 'row'; renderDrawer();
+      drawerId = id; drawerMode = 'row'; drawerDirty = false; renderDrawer();
     });
     else if (a === 'add-contractor') openModal('Новый контрагент', `
       <div class="fld"><label>Название</label><input id="nc-name" placeholder="Например: ONLINE-TRADE"></div>
@@ -279,7 +280,10 @@ document.addEventListener('click', (e) => {
         toast('Контрагент удалён', true);
       });
     }
-    else if (a === 'add-offer') { mutate((s) => { const p = s.positions.find((x) => x.id === t.dataset.pos); if (p) p.offers[t.dataset.cid] = { name: '', art: '', url: '', price: 0 }; }, 'Новое предложение'); drawerId = t.dataset.pos; drawerMode = 'row'; renderDrawer(); }
+    else if (a === 'add-offer') {
+      mutate((s) => { const p = s.positions.find((x) => x.id === t.dataset.pos); if (p) p.offers[t.dataset.cid] = { name: '', art: '', url: '', price: 0 }; }, 'Новое предложение');
+      drawerId = t.dataset.pos; drawerMode = 'row'; renderDrawer();
+    }
     else if (a === 'del-position') {
       const id = t.dataset.id;
       mutate((s) => { s.positions = s.positions.filter((x) => x.id !== id); }, 'Удаление позиции');

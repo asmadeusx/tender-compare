@@ -155,3 +155,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 }
 .toast.warn { border-left-color: var(--warn); }
 .toast button { padding: 3px 9px; font-size: 12px; }
+
+/* Атрибут hidden должен побеждать display:flex у классов (bulk-bar и др.) */
+[hidden] { display: none !important; }

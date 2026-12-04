@@ -6,7 +6,6 @@ import { makeDemoState, isDemoState } from './demo-data.js';
 import { totals, comparison, SECTIONS } from './calc.js';
 import { renderSide, renderCards, esc, sideStructureKey, updateSide, updateCards } from './contractors.js';
 import { renderTable, renderPartial } from './table.js';
-import { openReport } from './report.js';
 import { fmtMoney } from './ui-logic.js';
 import { resolveInitialState, startTour } from './tour.js';
 import { openReport, downloadReportHTML } from './report.js';

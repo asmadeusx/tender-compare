@@ -40,22 +40,39 @@ function mutate(fn, label) {
   mgr.setState(next, label);
 }
 
+let drawerDirty = false;
+
 function render() {
   const s = mgr.getState();
   const T = totals(s);
   const cmp = comparison(s);
   $('#tender-title').textContent = s.title || 'Свод тендеров';
-  $('#side-nav').innerHTML = renderSide(s, T, views);
-  $('#cards').innerHTML = renderCards(s, T, cmp);
+
+  // Сайдбар: пересобираем только при смене структуры
+  const side = $('#side-nav');
+  const key = sideStructureKey(s, views);
+  if (side.dataset.key !== key) {
+    side.innerHTML = renderSide(s, T, views);
+    side.dataset.key = key;
+  } else {
+    updateSide(side, s, T);
+  }
+
+  // Карточки: не обновляем, пока drawer открыт и есть изменения
+  const cards = $('#cards');
+  if (!cards.dataset.built) {
+    cards.innerHTML = renderCards(s, T, cmp);
+    cards.dataset.built = '1';
+  } else if (!drawerDirty) {
+    updateCards(cards, s, T, cmp);
+  }
+
   $('#table-root').innerHTML = renderTable(s, view, selected, collapsed) + renderPartial(cmp, s);
   $('#bulk-bar').hidden = selected.size === 0;
   $('#bulk-count').textContent = selected.size;
   $('#btn-undo').disabled = !mgr.canUndo();
   $('#btn-redo').disabled = !mgr.canRedo();
   document.querySelectorAll('#chips .chip').forEach((ch) => ch.classList.toggle('on', ch.dataset.filter === view.filter));
-  
-  // Drawer не пересоздаём здесь — он обновляется только при открытии.
-  // Пользователь может закрыть и открыть снова, чтобы увидеть актуальные данные.
 }
 
 function toast(msg, withUndo = false, warn = false) {
@@ -120,7 +137,18 @@ function renderDrawer() {
         <button data-action="close-drawer">Закрыть</button>
       </div></div>`;
 }
-const closeDrawer = () => { drawerId = null; drawerMode = null; $('#drawer-root').innerHTML = ''; };
+
+const closeDrawer = () => {
+  drawerDirty = false;
+  drawerId = null;
+  drawerMode = null;
+  $('#drawer-root').innerHTML = '';
+  // Принудительно обновляем карточки после закрытия drawer
+  const s = mgr.getState();
+  const T = totals(s);
+  const cmp = comparison(s);
+  updateCards($('#cards'), s, T, cmp);
+};
 
 function catList(q) {
   const s = q.toLowerCase();
@@ -185,6 +213,7 @@ function commitEdit(el) {
       else if (edit === 'url') o.url = v;
     }
   }, 'Правка');
+  drawerDirty = true; // откладываем пересчёт карточек до закрытия drawer
 }
 
 function bind() {

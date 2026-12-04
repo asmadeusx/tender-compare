@@ -54,10 +54,8 @@ function render() {
   $('#btn-redo').disabled = !mgr.canRedo();
   document.querySelectorAll('#chips .chip').forEach((ch) => ch.classList.toggle('on', ch.dataset.filter === view.filter));
   
-  // Не пересоздаём drawer, если в нём активный элемент (пользователь редактирует).
-  // Drawer обновится, когда фокус уйдёт (например, клик вне drawer или закрытие).
-  const drawerHasFocus = drawerMode === 'row' && drawerId && document.activeElement?.closest('.drawer');
-  if (drawerMode === 'row' && drawerId && !drawerHasFocus) renderDrawer();
+  // Drawer не пересоздаём здесь — он обновляется только при открытии.
+  // Пользователь может закрыть и открыть снова, чтобы увидеть актуальные данные.
 }
 
 function toast(msg, withUndo = false, warn = false) {
@@ -190,14 +188,21 @@ function commitEdit(el) {
 }
 
 function bind() {
-  document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action]');
-    if (!t) {
-      const row = e.target.closest('tr.row');
-      // grip не открывает drawer: он только для перетаскивания
-      if (row && !e.target.closest('input,button,select,.grip-dots')) { drawerId = row.dataset.id; drawerMode = 'row'; renderDrawer(); }
-      return;
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-action]');
+  if (!t) {
+    const row = e.target.closest('tr.row');
+    const drawer = e.target.closest('.drawer');
+    if (drawer) return; // клик внутри drawer — не закрывать
+    if (row && !e.target.closest('input,button,select,.grip-dots')) {
+      drawerId = row.dataset.id;
+      drawerMode = 'row';
+      renderDrawer();
+    } else if (drawerMode === 'row' && drawerId) {
+      closeDrawer(); // клик вне drawer и вне строки — закрыть
     }
+    return;
+  }
     const a = t.dataset.action;
     if (a === 'undo') mgr.undo();
     else if (a === 'redo') mgr.redo();

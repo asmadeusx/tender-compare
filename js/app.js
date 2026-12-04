@@ -620,7 +620,7 @@ function bind() {
   function ensureButton() {
     const anchor = document.querySelector(ANCHOR_SELECTOR);
     if (!anchor) return;
-    if (anchor.parentNode.querySelector(BTN_SELECTOR)) return; // уже есть
+    if (anchor.parentNode.querySelector(BTN_SELECTOR)) return;
 
     const btn = anchor.cloneNode(true);
     btn.dataset.action = 'reset';
@@ -654,6 +654,23 @@ function bind() {
 
   init();
 
+  // Делегированный обработчик для чекбоксов сброса (работает даже после перерисовки модалки)
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'reset-factory') {
+      const stateCb = document.getElementById('reset-state');
+      const catalogCb = document.getElementById('reset-catalog');
+      if (e.target.checked) {
+        stateCb.checked = true;
+        catalogCb.checked = true;
+        stateCb.disabled = true;
+        catalogCb.disabled = true;
+      } else {
+        stateCb.disabled = false;
+        catalogCb.disabled = false;
+      }
+    }
+  });
+
   document.addEventListener('click', (e) => {
     const t = e.target.closest(BTN_SELECTOR);
     if (!t) return;
@@ -683,26 +700,11 @@ function bind() {
       </label>
     `;
     openModal('🔄 Сброс данных', body, () => {
-      const state = document.getElementById('reset-state').checked;
-      const catalog = document.getElementById('reset-catalog').checked;
-      const factory = document.getElementById('reset-factory').checked;
-      const backup = document.getElementById('reset-backup').checked;
+      const state = document.getElementById('reset-state')?.checked || false;
+      const catalog = document.getElementById('reset-catalog')?.checked || false;
+      const factory = document.getElementById('reset-factory')?.checked || false;
+      const backup = document.getElementById('reset-backup')?.checked || false;
       openConfirmModal(state, catalog, factory, backup);
-    });
-
-    const factoryCb = document.getElementById('reset-factory');
-    const stateCb = document.getElementById('reset-state');
-    const catalogCb = document.getElementById('reset-catalog');
-    factoryCb.addEventListener('change', () => {
-      if (factoryCb.checked) {
-        stateCb.checked = true;
-        catalogCb.checked = true;
-        stateCb.disabled = true;
-        catalogCb.disabled = true;
-      } else {
-        stateCb.disabled = false;
-        catalogCb.disabled = false;
-      }
     });
   }
 

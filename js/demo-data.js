@@ -3,6 +3,7 @@
 
 const DNS = 'c-dns';
 const CIT = 'c-cit';
+const OT = 'c-ot';
 
 // Транслитерация кириллицы для slug
 const CYR_MAP = {
@@ -22,8 +23,18 @@ const cu = (name, art) => (name && art ? `https://www.citilink.ru/product/${slug
 // DNS: /product/{art}/ (UUID детерминированно не генерируется, DNS редиректит)
 const du = (name, art) => (art ? `https://www.dns-shop.ru/product/${art}/` : '');
 
+// Online-Trade: /catalogue/{category}-c{catId}/{brand}/{slug_with_underscores}-{art}.html
+// Категория и бренд НЕ выводятся из названия автоматически — передаются явно.
+// Для позиций без известной категории ссылка остаётся ручной (осознанное ограничение).
+const OT_MAP = { ...CYR_MAP, ' ': '_', '.': '.' };
+const otSlug = (str) => str.toLowerCase().split('').map(c => OT_MAP[c] ?? c).join('')
+  .replace(/[^a-z0-9._-]/g, '').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+const ot = (category, catId, brand, name, art) =>
+  (art ? `https://www.onlinetrade.ru/catalogue/${category}-c${catId}/${brand}/${otSlug(name)}-${art}.html` : '');
+
 const d = (name, art, price) => ({ name, art, url: du(name, art), price });
 const c = (name, art, price) => ({ name, art, url: cu(name, art), price });
+const t = (name, art, price, category, catId, brand) => ({ name, art, url: ot(category, catId, brand, name, art), price });
 const ZERO = () => ({ [DNS]: { name: '', art: '', url: '', price: 0 }, [CIT]: { name: '', art: '', url: '', price: 0 } });
 
 let ord = 0;
@@ -69,4 +80,17 @@ export function makeDemoState() {
       P('p29', 'discounts', 'Скидка', 1, '—', { [DNS]: d('Скидка', '', 0), [CIT]: c('Скидка', '', 3200) })
     ]
   };
+}
+
+// Три контрагента: Online-Trade добавлен с предложениями по части позиций.
+// Остальные позиции у OT отсутствуют — это exercising «частичных» позиций на трёх участниках.
+export function makeThreeContractorState() {
+  const s = makeDemoState();
+  s.contractors.push({ id: OT, name: 'ONLINE-TRADE', color: '#3BDF8B', note: 'onlinetrade.ru', ord: 2 });
+  const add = (pid, offer) => { s.positions.find((x) => x.id === pid).offers[OT] = offer; };
+  add('p02', t('Блок питания DeepCool GamerStorm PF600D V2 600W', '5511795', 3500, 'bloki_pitaniya_dlya_kompyutera', 339, 'deepcool'));
+  add('p04', t('Процессор Intel Core i3-14100 OEM', '4988123', 13500, 'processory', 123, 'intel'));
+  add('p19', t('23.8" Монитор AOC 24B36X черный', '4771209', 8500, 'monitory', 210, 'aoc'));
+  add('p20', t('Клавиатура Oklick 180M черный', '4650012', 550, 'klaviatury', 180, 'oklick'));
+  return s;
 }

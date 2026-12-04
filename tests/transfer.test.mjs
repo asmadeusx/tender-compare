@@ -7,10 +7,14 @@ import Database from 'better-sqlite3';
 import { startServer } from '../server.js';
 
 const cleanup = (t, c) => {
+  try { c?.server.closeAllConnections(); } catch {} // рвём keep-alive сокеты fetch
   try { c?.server.close(); } catch {}
+  try { c?.server.unref(); } catch {}               // не держим событийный цикл
   try { c?.db.close(); } catch {}
   rmSync(t, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 };
+
+after(() => { cleanup(tmpA, A); cleanup(tmpB, B); });
 
 let A, B, tmpA, tmpB;
 const stateSeed = {

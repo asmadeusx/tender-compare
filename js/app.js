@@ -214,6 +214,25 @@ function commitEdit(el) {
   drawerDirty = true;
 }
 
+// Прямая привязка кнопки тура: регистрируется РАНЬШЕ делегированной цепочки
+// и не зависит от её состояния (цепочка могла быть повреждена вставками).
+function bindTourDirect() {
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-action="tour"]');
+    if (!t) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // цепочка этот клик уже не увидит → двойного запуска нет
+    if ((mgr.getState().positions || []).length === 0) {
+      openModal('Обучение на демо', `<p>Ваш тендер пуст. Обучение удобнее проходить на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p>`, () => {
+        mgr.setState(makeDemoState(), 'Демо для обучения');
+        runTour({ restoreEmpty: true });
+      });
+    } else {
+      runTour({});
+    }
+  });
+}
+
 // --- тур ---
 function runTour({ onDemo, restoreEmpty } = {}) {
   console.log('[svod] runTour:', { onDemo: !!onDemo, restoreEmpty: !!restoreEmpty });
@@ -483,6 +502,7 @@ function bind() {
   mgr = new StateManager(initial);
   if (!saved) await saveState(initial);
   mgr.subscribe(() => { render(); queueSave(); });
+  bindTourDirect();
   bind();
   render();
   $('#status-line').textContent = 'загружено ' + new Date().toLocaleTimeString('ru-RU');

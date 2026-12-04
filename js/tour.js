@@ -1,19 +1,34 @@
 // Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
-// driver.js подключён глобально (vendor/driver/driver.js, IIFE-сборка).
-// Реальная IIFE-сборка кладёт фабрику в window.driver.js; альтернативные
-// сборки — в window.driver.jsDriver / window.driver.driver / сам window.driver.
-// Модуль Node-safe: к window обращаемся только внутри вызовов.
+// Фабрика driver.js берётся из любого известногоshape глобала (IIFE кладёт её
+// в window.driver.js / .jsDriver / .driver / вложенный namespace), а если глобал
+// не распознан — динамическим импортом ESM-сборки vendor/driver/driver.module.js
+// (named export `driver`). Модуль Node-safe: window/import трогаются только в вызовах.
+
+function pickFactory(ns) {
+  if (typeof ns === 'function') return ns;
+  if (!ns || typeof ns !== 'object') return null;
+  for (const k of ['js', 'jsDriver', 'driver', 'default']) {
+    if (typeof ns[k] === 'function') return ns[k];
+  }
+  for (const v of Object.values(ns)) if (typeof v === 'function') return v;
+  for (const k of ['js', 'jsDriver', 'driver', 'default']) {
+    const nested = pickFactory(ns[k]);
+    if (nested) return nested;
+  }
+  return null;
+}
 
 export function resolveDriverFactory(win) {
-  const g = win ? win.driver : undefined;
-  if (!g) return null;
-  if (typeof g === 'function') return g;
-  const cand = g.js || g.jsDriver || g.driver;
-  return typeof cand === 'function' ? cand : null;
+  return pickFactory(win ? win.driver : undefined);
+}
+
+let modulePromise = null;
+function loadDriverModule() {
+  if (!modulePromise) modulePromise = import('../vendor/driver/driver.module.js');
+  return modulePromise;
 }
 
 export function resolveInitialState({ saved, tourDone }) {
-  // saved — состояние с сервера/localStorage (уже валидировано снаружи или null)
   if (saved) return saved;
   return tourDone ? 'empty' : 'demo';
 }
@@ -79,31 +94,44 @@ export function tourSteps() {
   ];
 }
 
-// onDone вызывается при любом завершении тура (кнопка/крестик/Esc).
+// Возвращает handle сразу (синхронный контракт app.js сохраняется); если глобал
+// не распознан, тур доедет после загрузки ESM-сборки. onDone — при любом закрытии.
 export function startTour(onDone) {
   const win = typeof window !== 'undefined' ? window : null;
-  const factory = resolveDriverFactory(win);
-  if (!factory) {
-    console.warn('[tour] driver.js не загружен или фабрика не найдена; ключи window.driver:',
-      win && win.driver ? Object.keys(win.driver) : []);
-    return null;
-  }
-  const d = factory({
-    showProgress: true,
-    progressText: '{{current}} / {{total}}',
-    animate: true,
-    smoothScroll: true,
-    overlayOpacity: 0.55,
-    stagePadding: 6,
-    stageRadius: 10,
-    allowClose: true,
-    showButtons: ['next', 'previous', 'close'],
-    nextBtnText: 'Вперёд',
-    prevBtnText: 'Назад',
-    doneBtnText: 'Завершить',
-    steps: tourSteps(),
-    onDestroyed: () => { if (typeof onDone === 'function') onDone(); }
-  });
-  d.drive();
-  return d;
+  let instance = null;
+  let cancelled = false;
+  const handle = {
+    destroy() { cancelled = true; if (instance) instance.destroy(); },
+    get instance() { return instance; }
+  };
+  const boot = (factory) => {
+    if (cancelled) return;
+    if (typeof factory !== 'function') {
+      console.warn('[tour] фабрика driver.js не найдена ни в window.driver, ни в ESM-сборке');
+      return;
+    }
+    instance = factory({
+      showProgress: true,
+      progressText: '{{current}} / {{total}}',
+      animate: true,
+      smoothScroll: true,
+      overlayOpacity: 0.55,
+      stagePadding: 6,
+      stageRadius: 10,
+      allowClose: true,
+      showButtons: ['next', 'previous', 'close'],
+      nextBtnText: 'Вперёд',
+      prevBtnText: 'Назад',
+      doneBtnText: 'Завершить',
+      steps: tourSteps(),
+      onDestroyed: () => { if (typeof onDone === 'function') onDone(); }
+    });
+    instance.drive();
+  };
+  const direct = resolveDriverFactory(win);
+  if (direct) { boot(direct); return handle; }
+  loadDriverModule()
+    .then((m) => boot(pickFactory(m)))
+    .catch((e) => console.warn('[tour] ESM-сборка driver.js недоступна:', e && e.message));
+  return handle;
 }

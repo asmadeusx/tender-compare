@@ -139,14 +139,16 @@ $ErrorActionPreference = 'Continue'
   if ($chkExit -ne 0) { Fail 'npm run check после установки зависимостей упал' }
 }
 
-# 4) vendor/driver для офлайн-тура: всегда синхронизируем IIFE-сборку из node_modules
+# 4) vendor/driver для офлайн-тура: всегда синхронизируем сборки из node_modules
 $vd  = Join-Path $root 'vendor\driver'
 $src = Join-Path $root 'node_modules\driver.js\dist'
 if (Test-Path $src) {
   New-Item -ItemType Directory -Force -Path $vd | Out-Null
   Copy-Item (Join-Path $src 'driver.js.iife.js') (Join-Path $vd 'driver.js') -Force
   Copy-Item (Join-Path $src 'driver.css') (Join-Path $vd 'driver.css') -Force
-  Write-Host '[ok] vendor/driver синхронизирован из node_modules (IIFE)' -ForegroundColor Green
+  $esm = Join-Path $src 'driver.module.js'
+  if (Test-Path $esm) { Copy-Item $esm (Join-Path $vd 'driver.module.js') -Force }
+  Write-Host '[ok] vendor/driver синхронизирован из node_modules (IIFE + ESM)' -ForegroundColor Green
 }
 
 # 5) порт должен быть свободен (свои хвосты уже убиты в шаге 0)

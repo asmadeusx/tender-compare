@@ -47,3 +47,14 @@ test('resolveDriverFactory: объект без фабрики → null, а не
   assert.equal(resolveDriverFactory({ driver: { js: 42 } }), null);
   assert.equal(resolveDriverFactory({ driver: {} }), null);
 });
+
+test('resolveDriverFactory: вложенный namespace и произвольный ключ сборки', () => {
+  const fn = () => ({});
+  assert.equal(resolveDriverFactory({ driver: { js: { driver: fn } } }), fn);
+  assert.equal(resolveDriverFactory({ driver: { someBuildName: fn } }), fn);
+});
+
+test('resolveDriverFactory: ESM-namespace модуля { driver: fn }', () => {
+  const fn = () => ({});
+  assert.equal(resolveDriverFactory({ driver: { driver: fn, default: fn } }), fn);
+});

@@ -41,6 +41,7 @@ try {
 # 1) собираем ВСЕ кандидаты Node с версиями и источником
 function Get-NodeInfo([string]$exe, [string]$source) {
   if (-not $exe -or -not (Test-Path $exe)) { return $null }
+  $ErrorActionPreference = 'Continue'   # нативный stderr не должен быть terminating error
   try {
     $v = (& $exe -v 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $v) { return $null }
@@ -55,7 +56,9 @@ $cands = @()
 $fnm = Get-Command fnm -ErrorAction SilentlyContinue
 if ($fnm) {
   try {
+    $ErrorActionPreference = 'Continue'
     $p = (& fnm exec --using=default node -p "process.execPath" 2>$null)
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -eq 0 -and $p) { $cands += , (Get-NodeInfo $p.Trim() 'fnm default') }
   } catch {}
 }
@@ -121,11 +124,19 @@ if ($node.Source -ne 'system PATH') {
 }
 
 # 3) зависимости: better-sqlite3 обязан грузиться именно этим Node
+#    PS 5.1 + EAP Stop превращает stderr нативной команды в terminating error,
+#    поэтому вокруг нативных вызовов временно снижаем EAP до Continue.
+$ErrorActionPreference = 'Continue'
 & $node.Exe -e "require('better-sqlite3')" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
+$probeExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($probeExit -ne 0) {
   Write-Host '[deps] node_modules нет или собран под другой Node — выполняю npm ci...' -ForegroundColor Yellow
+  $ErrorActionPreference = 'Continue'
   & $node.Npm ci --no-audit --no-fund
-  if ($LASTEXITCODE -ne 0) { Fail 'npm ci завершился с ошибкой' }
+  $ciExit = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if ($ciExit -ne 0) { Fail 'npm ci завершился с ошибкой' }
 }
 
 # 4) vendor/driver для офлайн-тура: самовосстановление из node_modules

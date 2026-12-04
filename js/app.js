@@ -120,15 +120,15 @@ function renderDrawer() {
         ${groups.map((g) => `<option value="${esc(g)}" ${p.group_id === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
         <option value="__new">+ новая группа…</option></select></div>
       ${s.contractors.map((c) => {
-        const o = p.offers?.[c.id];
-        return `<div class="offer-block" style="--c:${c.color}"><b>${esc(c.name)}</b>
+    const o = p.offers?.[c.id];
+    return `<div class="offer-block" style="--c:${c.color}"><b>${esc(c.name)}</b>
           ${o ? `<div class="fld" style="margin-top:8px"><label>Товар</label><input data-edit="offer-name" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.name)}"></div>
           <div class="row2"><div class="fld"><label>Артикул</label><input data-edit="art" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.art)}"></div>
           <div class="fld"><label>Цена</label><input type="number" min="0" data-edit="price" data-pos="${p.id}" data-cid="${c.id}" value="${o.price}"></div></div>
           <div class="fld"><label>Ссылка</label><input data-edit="url" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.url)}" placeholder="https://…"></div>`
-          : `<div style="margin-top:6px"><span class="missing">нет предложения</span> <button data-action="add-offer" data-pos="${p.id}" data-cid="${c.id}">+ добавить</button></div>`}
+        : `<div style="margin-top:6px"><span class="missing">нет предложения</span> <button data-action="add-offer" data-pos="${p.id}" data-cid="${c.id}">+ добавить</button></div>`}
         </div>`;
-      }).join('')}
+  }).join('')}
       <div class="acts" style="display:flex;gap:8px;justify-content:flex-end">
         <button data-action="to-catalog" data-pos="${p.id}">В каталог…</button>
         <button class="danger" data-action="del-position" data-id="${p.id}">Удалить</button>
@@ -215,17 +215,16 @@ function commitEdit(el) {
 }
 
 // --- тур ---
-function runTour({ onDemo }) {
+function runTour({ onDemo, restoreEmpty } = {}) {
   tourActive = true;
-  tourOnDemo = onDemo;
-  tourWasEmpty = (mgr.getState().positions || []).length === 0;
-  // Сюда приходит ЛЮБОЕ завершение: последний шаг, крестик, Esc, «Прервать обучение».
+  // демо подгружалось ОБУЧЕНИЕМ (первый запуск или кнопка на пустом тендере) —
+  // тогда по любому завершении тура его нужно убрать; на живых данных — не трогаем
+  const mustCleanup = !!(onDemo || restoreEmpty);
   startTour(({ finished }) => {
     if (!tourActive) return;
     tourActive = false;
     localStorage.setItem(LS_TOUR, '1');
-    if (tourOnDemo || tourWasEmpty) {
-      // демо подгружалось обучением — убираем его независимо от способа завершения
+    if (mustCleanup) {
       const empty = createEmptyState();
       mgr.setState(empty, finished ? 'Завершение обучения' : 'Прерывание обучения');
       saveState(empty);
@@ -235,6 +234,7 @@ function runTour({ onDemo }) {
       : 'Обучение прервано. Вернуться к нему можно кнопкой «🎓 Обучение».');
   });
 }
+
 function loadDemo() {
   const demo = makeDemoState();
   mgr.setState(demo, 'Загрузка демо');
@@ -271,13 +271,14 @@ function bind() {
     }
     else if (a === 'start-tour') {
       const empty = (mgr.getState().positions || []).length === 0;
-      if (empty) {
+    } else if (a === 'tour') {
+      if ((mgr.getState().positions || []).length === 0) {
         openModal('Обучение на демо', `<p>Ваш тендер пуст. Обучение удобнее проходить на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p>`, () => {
           mgr.setState(makeDemoState(), 'Демо для обучения');
-          runTour({ onDemo: false });
+          runTour({ restoreEmpty: true });
         });
       } else {
-        runTour({ onDemo: false });
+        runTour({});
       }
     }
     else if (a === 'load-demo') {
@@ -405,11 +406,13 @@ function bind() {
     else if (el.hasAttribute('data-view-sort')) { view.sort = el.value; render(); }
     else if (el.dataset.group) {
       const pid = el.dataset.group; let g = el.value;
-      if (g === '__new') { openModal('Новая группа', `<div class="fld"><label>Идентификатор группы</label><input id="ng-id" placeholder="например: grp-bp-600w"></div>`, () => {
-        const id = $('#ng-id').value.trim();
-        if (!id) { toast('Укажите идентификатор', false, true); return false; }
-        mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (p) p.group_id = id; }, 'Группа');
-      }); return; }
+      if (g === '__new') {
+        openModal('Новая группа', `<div class="fld"><label>Идентификатор группы</label><input id="ng-id" placeholder="например: grp-bp-600w"></div>`, () => {
+          const id = $('#ng-id').value.trim();
+          if (!id) { toast('Укажите идентификатор', false, true); return false; }
+          mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (p) p.group_id = id; }, 'Группа');
+        }); return;
+      }
       mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (!p) return; if (g) p.group_id = g; else delete p.group_id; }, 'Группа');
     }
     else if (el.id === 'file-in' && el.files[0]) { handleImport(el.files[0]); el.value = ''; }
@@ -426,7 +429,7 @@ function bind() {
     row.classList.add('dragging');
     e.dataTransfer.setData('text/plain', dragId);
     e.dataTransfer.effectAllowed = 'move';
-    try { e.dataTransfer.setDragImage(row, 12, 12); } catch {}
+    try { e.dataTransfer.setDragImage(row, 12, 12); } catch { }
   });
   document.addEventListener('dragover', (e) => {
     const r = e.target.closest('tr.row');

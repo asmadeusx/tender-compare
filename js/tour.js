@@ -1,11 +1,9 @@
 // Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
-// Фабрика driver.js берётся из любого известного shape глобала (window.driver.js /
-// .jsDriver / .driver / вложенный namespace), иначе — динамическим импортом
-// ESM-сборки vendor/driver/driver.module.js.
-// ВАЖНО: vendored-сборка не гарантирует хуки закрытия (крестик/Esc) и onPopoverRender,
-// поэтому кнопка «Прервать обучение», перехват крестика/Esc и детект окончания тура
-// сделаны внешним наблюдателем за DOM popover'а (poll 150ms), без хуков driver.js.
-// Любое завершение вызывает onDone({ finished }) ровно один раз.
+// Фабрика driver.js: window.driver.js / .jsDriver / .driver / вложенный namespace,
+// иначе — динамический импорт vendor/driver/driver.module.js.
+// Vendored-сборка не гарантирует хуки закрытия и может ПРЯТАТЬ popover вместо
+// удаления, поэтому окончание тура детектирует наблюдатель по скрытию popover
+// (poll 150ms). Любое завершение → onDone({ finished }) ровно один раз.
 // Модуль Node-safe: window/document/import трогаются только внутри вызовов.
 
 function pickFactory(ns) {
@@ -116,9 +114,8 @@ function resolveVisibleSteps() {
   });
 }
 
-// onDone({ finished }) — ровно один раз при ЛЮБОМ завершении:
-// «Завершить» на последнем шаге, крестик, Esc, «Прервать обучение».
-// finished = true только если тур дошёл до последнего шага и не прерывался.
+// onDone({ finished }) — ровно один раз при ЛЮБОМ завершении.
+// finished = true, если дошли до последнего шага и не прерывались.
 export function startTour(onDone) {
   const win = typeof window !== 'undefined' ? window : null;
   let instance = null;
@@ -127,7 +124,7 @@ export function startTour(onDone) {
   let done = false;
   let aborted = false;
   let lastSeen = -1;
-  let missingStreak = 0;
+  let hiddenStreak = 0;
   let stepCount = 0;
 
   const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
@@ -137,10 +134,13 @@ export function startTour(onDone) {
     done = true;
     stop();
     if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
-    // страховка: если driver скрыл popover, но оставил оверлей — гасим сами
-    try {
-      if (document.querySelector('.driver-popover, .driver-overlay')) instance?.destroy();
-    } catch {}
+    // отложенная страховка: если сборка оставила оверлей/popover видимыми — гасим
+    setTimeout(() => {
+      try {
+        const left = document.querySelector('.driver-overlay, .driver-popover');
+        if (isVisible(left)) instance?.destroy();
+      } catch {}
+    }, 120);
     const finished = !aborted && lastSeen === stepCount - 1;
     if (typeof onDone === 'function') onDone({ finished });
   };
@@ -151,12 +151,12 @@ export function startTour(onDone) {
     finish();
   };
 
-  // Наблюдатель: инжект кнопки, перехват крестика, детект исчезновения popover.
+  // Наблюдатель: кнопка «Прервать», перехват крестика, детект СКРЫТИЯ popover.
   const poll = () => {
     if (done) { stop(); return; }
     const pop = document.querySelector('.driver-popover');
-    if (pop) {
-      missingStreak = 0;
+    if (isVisible(pop)) {
+      hiddenStreak = 0;
       const pt = pop.querySelector('.driver-popover-progress-text');
       const m = pt && pt.textContent ? pt.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
       if (m) lastSeen = Math.max(lastSeen, Number(m[1]) - 1);
@@ -176,8 +176,8 @@ export function startTour(onDone) {
         close.addEventListener('click', () => { aborted = true; }, true);
       }
     } else {
-      missingStreak += 1;
-      if (missingStreak >= 3) finish(); // popover исчез без хуков (крестик/Esc в этой сборке)
+      hiddenStreak += 1;
+      if (hiddenStreak >= 3) finish(); // popover скрыт/удалён без хуков — тур окончен
     }
   };
 

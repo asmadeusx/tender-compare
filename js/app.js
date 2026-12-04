@@ -621,7 +621,6 @@ function bind() {
     const anchor = document.querySelector(ANCHOR_SELECTOR);
     if (!anchor) return;
     if (anchor.parentNode.querySelector(BTN_SELECTOR)) return;
-
     const btn = anchor.cloneNode(true);
     btn.dataset.action = 'reset';
     const bLab = btn.querySelector('.mi-t') || btn;
@@ -642,123 +641,76 @@ function bind() {
     observer.observe(anchor.parentNode, { childList: true });
   }
 
-  function init() {
-    let tries = 0;
-    const wait = setInterval(() => {
-      tries += 1;
-      const anchor = document.querySelector(ANCHOR_SELECTOR);
-      if (anchor) { clearInterval(wait); ensureButton(); setupObserver(); }
-      else if (tries > 50) clearInterval(wait);
-    }, 100);
-  }
+  let tries = 0;
+  const wait = setInterval(() => {
+    tries += 1;
+    const anchor = document.querySelector(ANCHOR_SELECTOR);
+    if (anchor) { clearInterval(wait); ensureButton(); setupObserver(); console.log('[svod] reset button ready'); }
+    else if (tries > 50) clearInterval(wait);
+  }, 100);
 
-  init();
-
-  // Глобальные функции для inline-обработчиков
-  window.__resetHandleFactoryChange = function() {
-    const factoryCb = document.getElementById('reset-factory');
-    const stateCb = document.getElementById('reset-state');
-    const catalogCb = document.getElementById('reset-catalog');
-    if (!factoryCb || !stateCb || !catalogCb) return;
-    if (factoryCb.checked) {
-      stateCb.checked = true;
-      catalogCb.checked = true;
-      stateCb.disabled = true;
-      catalogCb.disabled = true;
-    } else {
-      stateCb.disabled = false;
-      catalogCb.disabled = false;
-    }
+  window.__resetHandleFactoryChange = function () {
+    const f = document.getElementById('reset-factory');
+    const s = document.getElementById('reset-state');
+    const c = document.getElementById('reset-catalog');
+    if (!f || !s || !c) return;
+    console.log('[svod] factory toggle:', f.checked);
+    if (f.checked) { s.checked = true; c.checked = true; s.disabled = true; c.disabled = true; }
+    else { s.disabled = false; c.disabled = false; }
   };
 
-  window.__resetConfirm = function() {
+  window.__resetConfirm = function () {
     const state = document.getElementById('reset-state')?.checked || false;
     const catalog = document.getElementById('reset-catalog')?.checked || false;
     const factory = document.getElementById('reset-factory')?.checked || false;
     const backup = document.getElementById('reset-backup')?.checked || false;
-    window.__resetState = state;
-    window.__resetCatalog = catalog;
-    window.__resetFactory = factory;
-    window.__resetBackup = backup;
-    openConfirmModal(state, catalog, factory, backup);
-  };
-
-  window.__resetFinal = async function() {
-    const state = window.__resetState;
-    const catalog = window.__resetCatalog;
-    const factory = window.__resetFactory;
-    const backup = window.__resetBackup;
-
-    try {
-      if (backup) {
-        showToast('Создаю бэкап…', 'info');
-        const br = await fetch('/api/backup', { method: 'POST' });
-        const bj = await br.json();
-        if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
-        showToast(`Бэкап создан: ${bj.file}`, 'ok');
-      }
-
-      const r = await fetch('/api/reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state, catalog, factory })
-      });
-      const j = await r.json();
-      if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
-
-      if (factory) {
-        localStorage.removeItem('svod-tour-done');
-        localStorage.removeItem('svod-tour-active');
-      }
-
-      showToast('Сброс выполнен', 'ok');
-      setTimeout(() => location.reload(), 800);
-    } catch (err) {
-      showToast(`Ошибка сброса: ${err.message}`, 'warn');
-    }
+    console.log('[svod] reset stage 1:', { state, catalog, factory, backup });
+    const summary = [];
+    if (state) summary.push('данные тендера');
+    if (catalog) summary.push('каталог товаров');
+    if (factory) summary.push('флаги (заводской сброс)');
+    // setTimeout обязателен: modal-ok вызовет closeModal() ПОСЛЕ этого колбэка,
+    // и синхронно открытая вторая модалка была бы тут же стёрта
+    setTimeout(() => openModal('⚠️ Подтверждение сброса',
+      `<p class="m-text">Будут удалены: <strong>${summary.join(', ') || 'ничего'}</strong>.</p>
+       <p class="m-text">Это действие <strong>необратимо</strong>.</p>`,
+      async () => {
+        console.log('[svod] reset final stage 2');
+        try {
+          if (backup) {
+            showToast('Создаю бэкап…', 'info');
+            const br = await fetch('/api/backup', { method: 'POST' });
+            const bj = await br.json();
+            if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
+            showToast(`Бэкап создан: ${bj.file}`, 'ok');
+          }
+          const r = await fetch('/api/reset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state, catalog, factory })
+          });
+          const j = await r.json();
+          if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
+          if (factory) { localStorage.removeItem('svod-tour-done'); localStorage.removeItem('svod-tour-active'); }
+          showToast('Сброс выполнен', 'ok');
+          setTimeout(() => location.reload(), 800);
+        } catch (err) {
+          showToast(`Ошибка сброса: ${err.message}`, 'warn');
+        }
+      }), 0);
   };
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest(BTN_SELECTOR);
     if (!t) return;
+    console.log('[svod] reset clicked');
     e.preventDefault();
-    e.stopImmediatePropagation();
-    openResetModal();
+    openModal('🔄 Сброс данных',
+      `<p class="m-text">Выберите, что нужно очистить. Это действие <strong>необратимо</strong>.</p>
+       <label class="reset-option"><input type="checkbox" id="reset-state" checked><span>Очистить текущие данные тендера (позиции, контрагенты, виды)</span></label>
+       <label class="reset-option"><input type="checkbox" id="reset-catalog"><span>Очистить каталог товаров</span></label>
+       <label class="reset-option"><input type="checkbox" id="reset-factory" onchange="__resetHandleFactoryChange()"><span>Заводской сброс (всё выше + сброс флагов → при следующем запуске откроется обучение)</span></label>
+       <label class="reset-option"><input type="checkbox" id="reset-backup" checked><span>Сделать бэкап перед сбросом</span></label>`,
+      () => window.__resetConfirm());
   });
-
-  function openResetModal() {
-    const body = `
-      <p class="m-text">Выберите, что нужно очистить. Это действие <strong>необратимо</strong>.</p>
-      <label class="reset-option">
-        <input type="checkbox" id="reset-state" checked>
-        <span>Очистить текущие данные тендера (позиции, контрагенты, виды)</span>
-      </label>
-      <label class="reset-option">
-        <input type="checkbox" id="reset-catalog">
-        <span>Очистить каталог товаров</span>
-      </label>
-      <label class="reset-option">
-        <input type="checkbox" id="reset-factory" onchange="window.__resetHandleFactoryChange()">
-        <span>Заводской сброс (всё выше + сброс флагов → при следующем запуске откроется обучение)</span>
-      </label>
-      <label class="reset-option">
-        <input type="checkbox" id="reset-backup" checked>
-        <span>Сделать бэкап перед сбросом</span>
-      </label>
-    `;
-    openModal('🔄 Сброс данных', body, () => window.__resetConfirm());
-  }
-
-  function openConfirmModal(state, catalog, factory, backup) {
-    const summary = [];
-    if (state) summary.push('данные тендера');
-    if (catalog) summary.push('каталог товаров');
-    if (factory) summary.push('флаги (заводской сброс)');
-
-    const body = `
-      <p class="m-text">Будут удалены: <strong>${summary.join(', ')}</strong>.</p>
-      <p class="m-text">Это действие <strong>необратимо</strong>.</p>
-    `;
-    openModal('⚠️ Подтверждение сброса', body, () => window.__resetFinal());
-  }
 })();

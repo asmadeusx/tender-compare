@@ -1,9 +1,9 @@
-// Оркестрация UI: состояние, автосейв, undo, поиск/фильтры/виды, drawer, модалки,
-// каталог, импорт/экспорт/бэкап, drag-and-drop, горячие клавиши.
+// Оркестрация UI: состояние, автосейв, undo, поиск/фильтры/виды, группы,
+// drawer, модалки, каталог (правка/удаление), импорт/экспорт/бэкап, drag, хоткеи.
 import { StateManager, createEmptyState, validateState, uid } from './state.js';
 import { loadState, saveState, debounce } from './storage.js';
 import { makeDemoState } from './demo-data.js';
-import { totals, comparison, SECTIONS, groupCalc } from './calc.js';
+import { totals, comparison, SECTIONS } from './calc.js';
 import { renderSide, renderCards, esc } from './contractors.js';
 import { renderTable, renderPartial } from './table.js';
 import { openReport } from './report.js';
@@ -20,9 +20,12 @@ const prefs = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
 if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
 if (prefs.density) document.documentElement.dataset.density = prefs.density;
 views = JSON.parse(localStorage.getItem(LS_VIEWS) || '[]');
+let collapsed = new Set(prefs.collapsed || []);
 
 const persistPrefs = () => localStorage.setItem(LS_PREFS, JSON.stringify({
-  theme: document.documentElement.dataset.theme, density: document.documentElement.dataset.density
+  theme: document.documentElement.dataset.theme,
+  density: document.documentElement.dataset.density,
+  collapsed: [...collapsed]
 }));
 const persistViews = () => localStorage.setItem(LS_VIEWS, JSON.stringify(views));
 
@@ -44,7 +47,7 @@ function render() {
   $('#tender-title').textContent = s.title || 'Свод тендеров';
   $('#side-nav').innerHTML = renderSide(s, T, views);
   $('#cards').innerHTML = renderCards(s, T, cmp);
-  $('#table-root').innerHTML = renderTable(s, view, selected) + renderPartial(cmp, s);
+  $('#table-root').innerHTML = renderTable(s, view, selected, collapsed) + renderPartial(cmp, s);
   $('#bulk-bar').hidden = selected.size === 0;
   $('#bulk-count').textContent = selected.size;
   $('#btn-undo').disabled = !mgr.canUndo();
@@ -119,8 +122,13 @@ function catList(q) {
   const s = q.toLowerCase();
   const list = catalog.filter((p) => !s || p.name.toLowerCase().includes(s) || (p.art || '').toLowerCase().includes(s));
   if (!list.length) return '<div style="color:var(--muted)">Каталог пуст. Добавляйте товары из карточки позиции.</div>';
-  return list.map((p) => `<div class="offer-block" style="--c:var(--accent)"><b>${esc(p.name)}</b> <span style="color:var(--muted)">${esc(p.art || '')}</span>
-    ${Object.entries(p.offers || {}).map(([cid, o]) => `<div style="font-size:12px;color:var(--muted)">${esc(cid)}: ${fmtMoney(o.lastPrice)} · ${esc(o.lastSeen || '')}</div>`).join('')}</div>`).join('');
+  return list.map((p) => `<div class="offer-block" style="--c:var(--accent)">
+    <div style="display:flex;gap:6px;align-items:center"><b style="flex:1">${esc(p.name)}</b>
+      <button data-action="cat-edit" data-id="${p.id}" title="Править">✎</button>
+      <button class="danger" data-action="cat-del" data-id="${p.id}" title="Удалить">✕</button></div>
+    <span style="color:var(--muted)">${esc(p.art || '')}</span>
+    ${Object.entries(p.offers || {}).map(([cid, o]) => `<div style="font-size:12px;color:var(--muted)">${esc(cid)}: ${fmtMoney(o.lastPrice)} · ${esc(o.lastSeen || '')}</div>`).join('')}
+  </div>`).join('');
 }
 
 async function openCatalog() {
@@ -190,6 +198,18 @@ function bind() {
     else if (a === 'chip') { view.filter = t.dataset.filter; render(); }
     else if (a === 'theme') { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; persistPrefs(); }
     else if (a === 'density') { const d = document.documentElement; d.dataset.density = d.dataset.density === 'compact' ? 'comfortable' : 'compact'; persistPrefs(); }
+    else if (a === 'toggle-group') {
+      const g = t.dataset.g;
+      collapsed.has(g) ? collapsed.delete(g) : collapsed.add(g);
+      persistPrefs(); render();
+    }
+    else if (a === 'bulk-group') openModal('Сгруппировать выбранные', `
+      <div class="fld"><label>Идентификатор группы</label><input id="bg-id" value="grp-${Date.now().toString(36)}"></div>
+      <p style="color:var(--muted);font-size:12px">Позиции с одинаковым id считаются аналогами; в итогах учитывается минимум. Скидки не группируются.</p>`, () => {
+      const g = $('#bg-id').value.trim(); if (!g) return;
+      mutate((s) => { for (const p of s.positions) if (selected.has(p.id) && p.section !== 'discounts') p.group_id = g; }, 'Группировка');
+      selected.clear(); toast('Выбранные позиции сгруппированы: ' + g);
+    });
     else if (a === 'add-position') openModal('Новая позиция', `
       <div class="fld"><label>Секция</label><select id="np-sec">${SECTIONS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>Название</label><input id="np-name" placeholder="Например: Блок питания"></div>
@@ -235,6 +255,42 @@ function bind() {
     else if (a === 'apply-view') { const v = views[+t.dataset.i]; if (v) { view = { query: v.query, filter: v.filter, sort: v.sort }; $('#search').value = v.query; document.querySelector('[data-view-sort]').value = v.sort; render(); } }
     else if (a === 'del-view') { views.splice(+t.dataset.i, 1); persistViews(); render(); }
     else if (a === 'catalog') openCatalog();
+    else if (a === 'cat-edit') {
+      const p = catalog.find((x) => x.id === t.dataset.id);
+      if (!p) return;
+      openModal('Правка карточки каталога', `
+        <div class="fld"><label>Название</label><input id="ce-name" value="${esc(p.name)}"></div>
+        <div class="fld"><label>Артикул</label><input id="ce-art" value="${esc(p.art || '')}"></div>
+        ${Object.entries(p.offers || {}).map(([cid, o]) => `
+          <div class="offer-block" style="--c:var(--accent)"><b>${esc(cid)}</b>
+          <div class="row2" style="margin-top:6px">
+            <div class="fld"><label>Цена</label><input type="number" min="0" id="ce-price-${esc(cid)}" value="${o.lastPrice}"></div>
+            <div class="fld"><label>Ссылка</label><input id="ce-url-${esc(cid)}" value="${esc(o.url || '')}"></div>
+          </div></div>`).join('')}`, async () => {
+        const offers = {};
+        for (const [cid, o] of Object.entries(p.offers || {})) {
+          offers[cid] = {
+            name: o.name || p.name, art: o.art || '',
+            url: document.getElementById('ce-url-' + cid)?.value || '',
+            lastPrice: Math.max(0, parseFloat(document.getElementById('ce-price-' + cid)?.value) || 0)
+          };
+        }
+        const r = await fetch('/api/products/' + encodeURIComponent(p.id), {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: $('#ce-name').value.trim() || p.name, art: $('#ce-art').value, offers })
+        });
+        if (r.ok) { toast('Карточка обновлена'); openCatalog(); }
+        else toast('Каталог отклонил правку', false, true);
+      });
+    }
+    else if (a === 'cat-del') {
+      const p = catalog.find((x) => x.id === t.dataset.id);
+      openModal('Удалить из каталога?', `<p><b>${esc(p?.name)}</b> будет удалён из каталога вместе с последними ценами. На текущий тендер это не влияет.</p>`, async () => {
+        const r = await fetch('/api/products/' + encodeURIComponent(t.dataset.id), { method: 'DELETE' });
+        if (r.ok) { toast('Удалено из каталога'); openCatalog(); }
+        else toast('Каталог отклонил удаление', false, true);
+      });
+    }
     else if (a === 'backup') download('/api/export/sqlite', `tender-${stamp()}.sqlite`);
     else if (a === 'export-json') download('/api/export/json', `tender-${stamp()}.json`);
     else if (a === 'import') $('#file-in').click();
@@ -273,11 +329,11 @@ function bind() {
 
   document.addEventListener('input', (e) => { if (e.target.hasAttribute('data-view-query')) { view.query = e.target.value; render(); } });
 
-  document.addEventListener('dragstart', (e) => { const r = e.target.closest('tr.row'); if (!r) return; dragId = r.dataset.id; r.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragId); });
-  document.addEventListener('dragover', (e) => { const r = e.target.closest('tr.row'); if (!r || !dragId) return; e.preventDefault(); r.classList.add('over'); });
+  document.addEventListener('dragstart', (e) => { const r = e.target.closest('tr.row'); if (!r || !r.dataset.id) return; dragId = r.dataset.id; r.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragId); });
+  document.addEventListener('dragover', (e) => { const r = e.target.closest('tr.row'); if (!r || !dragId || !r.dataset.id) return; e.preventDefault(); r.classList.add('over'); });
   document.addEventListener('dragleave', (e) => { const r = e.target.closest('tr.row'); if (r) r.classList.remove('over'); });
   document.addEventListener('drop', (e) => {
-    const r = e.target.closest('tr.row'); if (!r || !dragId) return; e.preventDefault();
+    const r = e.target.closest('tr.row'); if (!r || !dragId || !r.dataset.id) return; e.preventDefault();
     const targetId = r.dataset.id;
     mutate((s) => {
       const src = s.positions.find((x) => x.id === dragId); const dst = s.positions.find((x) => x.id === targetId);

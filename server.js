@@ -334,7 +334,21 @@ export function createApp(db) {
         return sendJson(res, 200, product);
       }
 
-  // === Группы аналогов ===
+    if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
+    const id = p.split('/').pop();
+    const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
+    if (!ex) return sendJson(res, 404, { error: 'product not found' });
+    db.prepare('DELETE FROM products WHERE id = ?').run(id);
+    return sendJson(res, 200, { ok: true, id });
+  }
+  if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
+    const id = p.split('/').pop();
+    const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
+    if (!ex) return sendJson(res, 404, { error: 'product not found' });
+    db.prepare('DELETE FROM products WHERE id = ?').run(id);
+    return sendJson(res, 200, { ok: true, id });
+  }
+// === Группы аналогов ===
   if (p === '/api/groups' && req.method === 'GET') {
     const { state } = getState(db);
     if (!state) return sendJson(res, 200, []);

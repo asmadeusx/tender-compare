@@ -464,6 +464,43 @@ export function createApp(db) {
         return sendJson(res, 200, { ok: true, backups });
       }
 
+            // === Сброс ===
+      if (p === '/api/reset' && req.method === 'POST') {
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        if (!body || typeof body !== 'object') return sendJson(res, 400, { error: 'body must be object' });
+        const { state = false, catalog = false, factory = false } = body;
+        if (typeof state !== 'boolean' || typeof catalog !== 'boolean' || typeof factory !== 'boolean') {
+          return sendJson(res, 400, { error: 'flags must be booleans' });
+        }
+
+        const reset = db.transaction(() => {
+          const removed = { state: false, catalog: false, factory: false };
+
+          if (state || factory) {
+            db.prepare("DELETE FROM kv_state WHERE key = 'state'").run();
+            removed.state = true;
+          }
+
+          if (catalog || factory) {
+            db.prepare('DELETE FROM product_offers').run();
+            db.prepare('DELETE FROM products').run();
+            removed.catalog = true;
+          }
+
+          if (factory) {
+            // factory = state + catalog + очистка всех флагов в kv_state (кроме schema_version)
+            db.prepare("DELETE FROM kv_state WHERE key != 'schema_version'").run();
+            removed.factory = true;
+          }
+
+          return removed;
+        })();
+
+        return sendJson(res, 200, { ok: true, removed });
+      }
+
       // === Прочие эндпоинты ===
       if (p === '/api/health' && req.method === 'GET') {
         const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();

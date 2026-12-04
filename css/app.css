@@ -212,3 +212,35 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .driver-popover-navigation-buttons button[data-tour-abort]:hover {
   background: color-mix(in srgb, var(--red, #ff5063) 16%, transparent);
 }
+
+/* --- Модалка сброса --- */
+.reset-modal h2, .reset-confirm h2 {
+  margin: 0 0 12px 0;
+  font-size: 18px;
+}
+.reset-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.reset-option input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--red, #ff5063);
+}
+.reset-option span {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.reset-option input:disabled + span {
+  opacity: 0.5;
+}
+.btn-danger {
+  background: var(--red, #ff5063);
+  color: #fff;
+  border: none;
+}
+.btn-danger:hover {
+  background: #e04050;
+}

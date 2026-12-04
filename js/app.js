@@ -610,3 +610,137 @@ function bind() {
     refresh();
   }
 })();
+
+/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only) ============ */
+(function bindReset() {
+  let tries = 0;
+  const wait = setInterval(() => {
+    tries += 1;
+    const anchor = document.querySelector('[data-action="server-backup"]');
+    if (anchor) { clearInterval(wait); setup(anchor); }
+    else if (tries > 50) clearInterval(wait);
+  }, 100);
+
+  function setup(anchor) {
+    // Кнопка сброса: последним пунктом блока «Данные», красноватая
+    const btn = anchor.cloneNode(true);
+    btn.dataset.action = 'reset';
+    const bLab = btn.querySelector('.mi-t') || btn;
+    bLab.textContent = '🔄 Сброс…';
+    const bSub = btn.querySelector('.mi-s');
+    if (bSub) bSub.textContent = 'Очистка данных, каталога или заводской сброс';
+    btn.style.color = 'var(--red, #ff5063)';
+    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-action="reset"]');
+      if (!t) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openResetModal();
+    });
+  }
+
+  function openResetModal() {
+    const html = `
+      <div class="reset-modal">
+        <h2>🔄 Сброс данных</h2>
+        <p class="m-text">Выберите, что нужно очистить. Это действие <strong>необратимо</strong>.</p>
+        <label class="reset-option">
+          <input type="checkbox" id="reset-state" checked>
+          <span>Очистить текущие данные тендера (позиции, контрагенты, виды)</span>
+        </label>
+        <label class="reset-option">
+          <input type="checkbox" id="reset-catalog">
+          <span>Очистить каталог товаров</span>
+        </label>
+        <label class="reset-option">
+          <input type="checkbox" id="reset-factory">
+          <span>Заводской сброс (всё выше + сброс флагов → при следующем запуске откроется обучение)</span>
+        </label>
+        <label class="reset-option">
+          <input type="checkbox" id="reset-backup" checked>
+          <span>Сделать бэкап перед сбросом</span>
+        </label>
+        <div class="m-actions">
+          <button class="btn" data-action="modal-close">Отмена</button>
+          <button class="btn btn-danger" id="reset-confirm">Сбросить</button>
+        </div>
+      </div>
+    `;
+    openModal(html, { type: 'custom' });
+
+    // Мастер-логика: «Заводской сброс» включает и блокирует первые две
+    const factoryCb = document.getElementById('reset-factory');
+    const stateCb = document.getElementById('reset-state');
+    const catalogCb = document.getElementById('reset-catalog');
+    factoryCb.addEventListener('change', () => {
+      if (factoryCb.checked) {
+        stateCb.checked = true;
+        catalogCb.checked = true;
+        stateCb.disabled = true;
+        catalogCb.disabled = true;
+      } else {
+        stateCb.disabled = false;
+        catalogCb.disabled = false;
+      }
+    });
+
+    // Двойное подтверждение
+    document.getElementById('reset-confirm').addEventListener('click', async () => {
+      const state = stateCb.checked;
+      const catalog = catalogCb.checked;
+      const factory = factoryCb.checked;
+      const backup = document.getElementById('reset-backup').checked;
+
+      const summary = [];
+      if (state) summary.push('данные тендера');
+      if (catalog) summary.push('каталог товаров');
+      if (factory) summary.push('флаги (заводской сброс)');
+
+      const confirmHtml = `
+        <div class="reset-confirm">
+          <h2>⚠️ Подтверждение сброса</h2>
+          <p class="m-text">Будут удалены: <strong>${summary.join(', ')}</strong>.</p>
+          <p class="m-text">Это действие <strong>необратимо</strong>.</p>
+          <div class="m-actions">
+            <button class="btn" data-action="modal-close">Отмена</button>
+            <button class="btn btn-danger" id="reset-final">Да, удалить</button>
+          </div>
+        </div>
+      `;
+      openModal(confirmHtml, { type: 'custom' });
+
+      document.getElementById('reset-final').addEventListener('click', async () => {
+        try {
+          if (backup) {
+            showToast('Создаю бэкап…', 'info');
+            const br = await fetch('/api/backup', { method: 'POST' });
+            const bj = await br.json();
+            if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
+            showToast(`Бэкап создан: ${bj.file}`, 'ok');
+          }
+
+          const r = await fetch('/api/reset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state, catalog, factory })
+          });
+          const j = await r.json();
+          if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
+
+          // Очистка клиентских флагов
+          if (factory) {
+            localStorage.removeItem('svod-tour-done');
+            localStorage.removeItem('svod-tour-active');
+          }
+
+          showToast('Сброс выполнен', 'ok');
+          setTimeout(() => location.reload(), 800);
+        } catch (err) {
+          showToast(`Ошибка сброса: ${err.message}`, 'warn');
+        }
+      });
+    });
+  }
+})();

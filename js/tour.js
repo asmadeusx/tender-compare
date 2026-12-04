@@ -1,9 +1,9 @@
 // Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
 // Фабрика driver.js: window.driver.js / .jsDriver / .driver / вложенный namespace,
 // иначе — динамический импорт vendor/driver/driver.module.js.
-// Vendored-сборка не гарантирует хуки закрытия и может ПРЯТАТЬ popover вместо
-// удаления, поэтому окончание тура детектирует наблюдатель по скрытию popover
-// (poll 150ms). Любое завершение → onDone({ finished }) ровно один раз.
+// Наблюдатель (poll 150ms) судит о жизни тура по ВИДИМОМУ оверлею/popover'у,
+// с защитным окном 1 с после drive() (popover может отрисоваться с задержкой).
+// Любое завершение → onDone({ finished }) ровно один раз.
 // Модуль Node-safe: window/document/import трогаются только внутри вызовов.
 
 function pickFactory(ns) {
@@ -124,7 +124,8 @@ export function startTour(onDone) {
   let done = false;
   let aborted = false;
   let lastSeen = -1;
-  let hiddenStreak = 0;
+  let deadStreak = 0;
+  let startedAt = 0;
   let stepCount = 0;
 
   const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
@@ -134,7 +135,9 @@ export function startTour(onDone) {
     done = true;
     stop();
     if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
-    // отложенная страховка: если сборка оставила оверлей/popover видимыми — гасим
+    if (!aborted && lastSeen === -1) {
+      console.warn('[tour] тур не отрисовался: оверлей driver.js так и не появился');
+    }
     setTimeout(() => {
       try {
         const left = document.querySelector('.driver-overlay, .driver-popover');
@@ -151,33 +154,41 @@ export function startTour(onDone) {
     finish();
   };
 
-  // Наблюдатель: кнопка «Прервать», перехват крестика, детект СКРЫТИЯ popover.
+  // Тур жив, пока виден оверлей ИЛИ popover (оверлей переживает смену шагов).
+  const tourAlive = () =>
+    isVisible(document.querySelector('.driver-overlay')) ||
+    isVisible(document.querySelector('.driver-popover'));
+
   const poll = () => {
     if (done) { stop(); return; }
-    const pop = document.querySelector('.driver-popover');
-    if (isVisible(pop)) {
-      hiddenStreak = 0;
-      const pt = pop.querySelector('.driver-popover-progress-text');
-      const m = pt && pt.textContent ? pt.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
-      if (m) lastSeen = Math.max(lastSeen, Number(m[1]) - 1);
-      if (!pop.querySelector('[data-tour-abort]')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'driver-popover-navigation-btn';
-        btn.dataset.tourAbort = '1';
-        btn.textContent = 'Прервать обучение';
-        btn.addEventListener('click', (e) => { e.stopPropagation(); doAbort(); });
-        const nav = pop.querySelector('.driver-popover-navigation-buttons');
-        if (nav) nav.prepend(btn); else pop.append(btn);
-      }
-      const close = pop.querySelector('.driver-popover-close-btn');
-      if (close && !close.dataset.tourHook) {
-        close.dataset.tourHook = '1';
-        close.addEventListener('click', () => { aborted = true; }, true);
+    // защитное окно: drive() ещё мог не отрисовать оверлей/popover
+    if (Date.now() - startedAt < 1000) return;
+    if (tourAlive()) {
+      deadStreak = 0;
+      const pop = document.querySelector('.driver-popover');
+      if (isVisible(pop)) {
+        const pt = pop.querySelector('.driver-popover-progress-text');
+        const m = pt && pt.textContent ? pt.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
+        if (m) lastSeen = Math.max(lastSeen, Number(m[1]) - 1);
+        if (!pop.querySelector('[data-tour-abort]')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'driver-popover-navigation-btn';
+          btn.dataset.tourAbort = '1';
+          btn.textContent = 'Прервать обучение';
+          btn.addEventListener('click', (e) => { e.stopPropagation(); doAbort(); });
+          const nav = pop.querySelector('.driver-popover-navigation-buttons');
+          if (nav) nav.prepend(btn); else pop.append(btn);
+        }
+        const close = pop.querySelector('.driver-popover-close-btn');
+        if (close && !close.dataset.tourHook) {
+          close.dataset.tourHook = '1';
+          close.addEventListener('click', () => { aborted = true; }, true);
+        }
       }
     } else {
-      hiddenStreak += 1;
-      if (hiddenStreak >= 3) finish(); // popover скрыт/удалён без хуков — тур окончен
+      deadStreak += 1;
+      if (deadStreak >= 3) finish(); // оверлей и popover исчезли — тур окончен
     }
   };
 
@@ -194,6 +205,7 @@ export function startTour(onDone) {
     }
     const steps = resolveVisibleSteps();
     stepCount = steps.length;
+    console.log('[svod] tour boot, шагов:', steps.length);
     onKey = (e) => { if (e.key === 'Escape' && !done) aborted = true; };
     document.addEventListener('keydown', onKey, true);
     instance = factory({
@@ -213,8 +225,8 @@ export function startTour(onDone) {
       steps,
       onDestroyed: finish
     });
+    startedAt = Date.now();
     timer = setInterval(poll, 150);
-    poll();
     instance.drive();
   };
 

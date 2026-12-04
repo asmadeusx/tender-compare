@@ -216,9 +216,8 @@ function commitEdit(el) {
 
 // --- тур ---
 function runTour({ onDemo, restoreEmpty } = {}) {
+  console.log('[svod] runTour:', { onDemo: !!onDemo, restoreEmpty: !!restoreEmpty });
   tourActive = true;
-  // демо подгружалось ОБУЧЕНИЕМ (первый запуск или кнопка на пустом тендере) —
-  // тогда по любому завершении тура его нужно убрать; на живых данных — не трогаем
   const mustCleanup = !!(onDemo || restoreEmpty);
   startTour(({ finished }) => {
     if (!tourActive) return;
@@ -281,6 +280,8 @@ function bind() {
         runTour({});
       }
     }
+
+
     else if (a === 'load-demo') {
       openModal('Загрузить демо-данные?', '<p>Текущий тендер будет заменён примером (29 позиций, DNS-SHOP и CITILINK). Откатывается Ctrl+Z.</p>', loadDemo);
     }

@@ -24,3 +24,5 @@ desktop.ini
 .vscode/
 .idea/
 tools/
+# Release archives
+releases/

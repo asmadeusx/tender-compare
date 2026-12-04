@@ -36,7 +36,7 @@ test('visiblePositions: поиск и фильтр комбинируются', 
 
 test('sortPositions: по расхождению убывает, по порядку растёт ord', () => {
   const bySpread = sortPositions(s.positions, cs, 'spread');
-  assert.equal(bySpread[0].id, 'p04');
+  assert.equal(bySpread[0].id, 'p20'); // клавиатура 1099 vs 580 = 89,5% — максимум
   const byOrd = sortPositions([...s.positions].reverse(), cs, 'ord');
   assert.equal(byOrd[0].id, 'p01');
 });

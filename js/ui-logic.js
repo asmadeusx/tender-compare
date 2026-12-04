@@ -1,7 +1,7 @@
 // Чистые помощники UI: формат, поиск, фильтры, сортировка, группировка по секциям.
 import { rowCalc, SECTIONS } from './calc.js';
 
-export const fmtMoney = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽';
+export const fmtMoney = (n) => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('ru-RU', { maximumFractionDigits: 2 }).replace(/[\u00A0\u202F]/g, ' ') + ' ₽';
 export const fmtPct = (n) => (Number(n) || 0).toFixed(1).replace('.', ',') + '%';
 export const sectionName = (id) => (SECTIONS.find((s) => s.id === id) || { name: id }).name;
 

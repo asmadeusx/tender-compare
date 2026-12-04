@@ -464,7 +464,7 @@ export function createApp(db) {
         return sendJson(res, 200, { ok: true, backups });
       }
 
-            // === Сброс ===
+      // === Сброс ===
       if (p === '/api/reset' && req.method === 'POST') {
         const raw = await readBody(req);
         let body;
@@ -490,7 +490,6 @@ export function createApp(db) {
           }
 
           if (factory) {
-            // factory = state + catalog + очистка всех флагов в kv_state (кроме schema_version)
             db.prepare("DELETE FROM kv_state WHERE key != 'schema_version'").run();
             removed.factory = true;
           }
@@ -500,7 +499,7 @@ export function createApp(db) {
 
         return sendJson(res, 200, { ok: true, removed });
       }
-
+      
       // === Прочие эндпоинты ===
       if (p === '/api/health' && req.method === 'GET') {
         const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();

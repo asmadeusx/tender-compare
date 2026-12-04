@@ -641,6 +641,13 @@ function bind() {
     if (bSub) bSub.textContent = 'Очистка данных, каталога или заводской сброс';
     btn.style.color = 'var(--red, #ff5063)';
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+
+    // Прямой обработчик на кнопке (не на document!)
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      console.log('[svod] reset clicked');
+      openResetModal();
+    });
   }
 
   function setupObserver() {
@@ -669,7 +676,7 @@ function bind() {
   // Прямой вызов после известных событий (демо, импорт, экспорт)
   window.__ensureResetButton = ensureButton;
 
-  // Делегирование: мастер-логика "Заводской сброс"
+  // Делегирование: мастер-логика "Заводской сброс" (только change, не click)
   document.addEventListener('change', (e) => {
     if (e.target.id === 'reset-factory') {
       const stateCb = document.getElementById('reset-state');
@@ -685,16 +692,6 @@ function bind() {
         catalogCb.disabled = false;
       }
     }
-  });
-
-  // Делегирование: клик по кнопке сброса — открываем модалку асинхронно
-  document.addEventListener('click', (e) => {
-    const t = e.target.closest(BTN_SELECTOR);
-    if (!t) return;
-    console.log('[svod] reset clicked');
-    e.preventDefault();
-    // setTimeout обязателен: иначе обработчик модалки не успевает навеситься
-    setTimeout(() => openResetModal(), 0);
   });
 
   function openResetModal() {

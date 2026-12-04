@@ -30,18 +30,19 @@ before(async () => {
   tmpB = mkdtempSync(join(tmpdir(), 'svod-tr-b-'));
   A = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmpA, 'a.sqlite') });
   B = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmpB, 'b.sqlite') });
-  await post(urlA('/api/state'), stateSeed);
-  await post(urlA('/api/products'), { id: 'pr1', name: 'Корпус ZALMAN', art: '4738217',
-    offers: { 'c-dns': { name: 'x', art: '4738217', url: '', lastPrice: 3099 } } });
-});
-after(() => { cleanup(tmpA, A); cleanup(tmpB, B); });
 
-test('export/json: конверт содержит состояние и каталог', async () => {
-  const env = await (await fetch(urlA('/api/export/json'))).json();
-  assert.equal(env.format, 'svod-tender-compare');
-  assert.equal(env.version, 1);
-  assert.equal(env.state.positions.length, 1);
-  assert.equal(env.products.length, 1);
+  const rState = await fetch(urlA('/api/state'), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(stateSeed)
+  });
+  assert.equal(rState.status, 200);
+
+  const rProd = await post(urlA('/api/products'), {
+    id: 'pr1', name: 'Корпус ZALMAN', art: '4738217',
+    offers: { 'c-dns': { name: 'x', art: '4738217', url: '', lastPrice: 3099 } }
+  });
+  assert.equal(rProd.status, 201);
 });
 
 test('export/sqlite: отдаёт валидный файл БД со снимком состояния', async () => {

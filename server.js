@@ -3,14 +3,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
-import Database from 'better-sqlite3';
-import { groupCalc } from './js/calc.js';
-import { tmpdir } from 'node:os';
-import { validateState } from './js/state.js';
 import Database from 'better-sqlite3';
 import { createBackup, listBackups, rotateBackups, DEFAULT_DIR } from './scripts/backup.mjs';
-
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = process.env.SVOD_HOST || '127.0.0.1';

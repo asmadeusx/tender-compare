@@ -29,12 +29,14 @@ export function renderSide(state, T, views) {
     </div>`).join('') || '<div class="who" style="color:var(--muted);font-size:12px">Сохранённых видов нет</div>';
 
   return `
-    <div><p class="side-h">Контрагенты</p>${ctrs}
+    <div data-tour="contractors"><p class="side-h">Контрагенты</p>${ctrs}
       <button data-action="add-contractor" style="width:100%">+ Добавить контрагента</button></div>
     <div><p class="side-h">Сохранённые виды</p>${viewList}
       <button data-action="save-view" style="width:100%">Сохранить текущий вид</button></div>
-    <div><p class="side-h">Данные</p>
+    <div data-tour="helpers"><p class="side-h">Данные</p>
       <div class="side-btns">
+        <button data-action="start-tour">🎓 Обучение</button>
+        <button data-action="load-demo">📦 Демо</button>
         <button data-action="catalog">Каталог товаров</button>
         <button data-action="backup">Бэкап .sqlite</button>
         <button data-action="export-json">Экспорт .json</button>

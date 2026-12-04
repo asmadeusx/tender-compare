@@ -1,5 +1,5 @@
 // Оркестрация UI: состояние, автосейв, undo, поиск/фильтры/виды, группы,
-// drawer, модалки, каталог (правка/удаление), импорт/экспорт/бэкап, drag, хоткеи.
+// drawer, модалки, каталог (правка/удаление), импорт/экспорт/бэкап, drag, хоткеи, тур.
 import { StateManager, createEmptyState, validateState, uid } from './state.js';
 import { loadState, saveState, debounce } from './storage.js';
 import { makeDemoState } from './demo-data.js';
@@ -8,14 +8,17 @@ import { renderSide, renderCards, esc, sideStructureKey, updateSide, updateCards
 import { renderTable, renderPartial } from './table.js';
 import { openReport } from './report.js';
 import { fmtMoney } from './ui-logic.js';
+import { resolveInitialState, startTour } from './tour.js';
 
 const $ = (s) => document.querySelector(s);
 const LS_VIEWS = 'svod-views-v1';
 const LS_PREFS = 'svod-prefs-v1';
+const LS_TOUR = 'svod-tour-done';
 
 let mgr, view = { query: '', filter: 'all', sort: 'ord' };
 let selected = new Set(), views = [], catalog = [], drawerId = null, drawerMode = null, modalCb = null, dragId = null;
-let drawerDirty = false; // правки внутри drawer не пересчитывают карточки до его закрытия
+let drawerDirty = false;
+let tourActive = false, tourOnDemo = false, tourWasEmpty = false;
 
 const prefs = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
 if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
@@ -47,7 +50,6 @@ function render() {
   const cmp = comparison(s);
   $('#tender-title').textContent = s.title || 'Свод тендеров';
 
-  // Сайдбар: пересобираем только при смене структуры (контрагенты/виды).
   const side = $('#side-nav');
   const key = sideStructureKey(s, views);
   if (side.dataset.key !== key) {
@@ -57,8 +59,6 @@ function render() {
     updateSide(side, s, T);
   }
 
-  // Карточки: первый рендер полный, дальше точечное обновление.
-  // Пока drawer открыт и в нём правят — цифры не трогаем (обновим при закрытии).
   const cards = $('#cards');
   if (!cards.dataset.built) {
     cards.innerHTML = renderCards(s, T, cmp);
@@ -83,8 +83,6 @@ function toast(msg, withUndo = false, warn = false) {
   setTimeout(() => el.remove(), 6000);
 }
 
-// Колбэк читает поля формы СИНХРОННО в первой строке, поэтому closeModal()
-// вызывается ПОСЛЕ cb(); cb() возвращает false при невалидном вводе.
 function openModal(title, body, onOk) {
   modalCb = onOk;
   $('#modal-root').innerHTML = `<div class="scrim" data-action="modal-cancel"></div>
@@ -145,7 +143,6 @@ function closeDrawer() {
   drawerMode = null;
   $('#drawer-root').innerHTML = '';
   if (wasDirty) {
-    // Принудительно пересчитываем карточки после закрытия drawer.
     const s = mgr.getState();
     updateCards($('#cards'), s, totals(s), comparison(s));
   }
@@ -214,7 +211,37 @@ function commitEdit(el) {
       else if (edit === 'url') o.url = v;
     }
   }, 'Правка');
-  drawerDirty = true; // карточки обновятся при закрытии drawer
+  drawerDirty = true;
+}
+
+// --- тур ---
+function runTour({ onDemo }) {
+  tourActive = true;
+  tourOnDemo = onDemo;
+  tourWasEmpty = (mgr.getState().positions || []).length === 0;
+  startTour(() => {
+    if (!tourActive) return;
+    tourActive = false;
+    localStorage.setItem(LS_TOUR, '1');
+    if (tourOnDemo) {
+      // первый запуск: демо превращаем в чистый лист
+      const empty = createEmptyState();
+      mgr.setState(empty, 'Завершение обучения');
+      saveState(empty);
+      toast('Обучение завершено. Начните с чистого листа — или кнопка «📦 Демо» ещё раз.');
+    } else if (tourWasEmpty) {
+      // перезапуск с кнопки на пустом: мы подгружали демо — возвращаем пустоту
+      const empty = createEmptyState();
+      mgr.setState(empty, 'Возврат к вашему состоянию');
+      saveState(empty);
+    }
+  });
+}
+
+function loadDemo() {
+  const demo = makeDemoState();
+  mgr.setState(demo, 'Загрузка демо');
+  toast('Демо-данные загружены. Ctrl+Z вернёт вас обратно.');
 }
 
 function bind() {
@@ -223,13 +250,13 @@ function bind() {
     if (!t) {
       const row = e.target.closest('tr.row');
       const drawer = e.target.closest('.drawer');
-      if (drawer) return; // клик внутри drawer — не закрывать
+      if (drawer) return;
       if (row && !e.target.closest('input,button,select,.grip-dots')) {
         drawerId = row.dataset.id;
         drawerMode = 'row';
         renderDrawer();
       } else if (drawerMode === 'row' && drawerId) {
-        closeDrawer(); // клик вне drawer — закрыть (и пересчитать карточки)
+        closeDrawer();
       }
       return;
     }
@@ -244,6 +271,20 @@ function bind() {
       const g = t.dataset.g;
       collapsed.has(g) ? collapsed.delete(g) : collapsed.add(g);
       persistPrefs(); render();
+    }
+    else if (a === 'start-tour') {
+      const empty = (mgr.getState().positions || []).length === 0;
+      if (empty) {
+        openModal('Обучение на демо', `<p>Ваш тендер пуст. Обучение удобнее проходить на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p>`, () => {
+          mgr.setState(makeDemoState(), 'Демо для обучения');
+          runTour({ onDemo: false });
+        });
+      } else {
+        runTour({ onDemo: false });
+      }
+    }
+    else if (a === 'load-demo') {
+      openModal('Загрузить демо-данные?', '<p>Текущий тендер будет заменён примером (29 позиций, DNS-SHOP и CITILINK). Откатывается Ctrl+Z.</p>', loadDemo);
     }
     else if (a === 'bulk-group') openModal('Сгруппировать выбранные', `
       <div class="fld"><label>Идентификатор группы</label><input id="bg-id" value="grp-${Date.now().toString(36)}"></div>
@@ -379,7 +420,6 @@ function bind() {
 
   document.addEventListener('input', (e) => { if (e.target.hasAttribute('data-view-query')) { view.query = e.target.value; render(); } });
 
-  // Drag: старт ТОЛЬКО с grip-точек; drop-цель — строка таблицы.
   document.addEventListener('dragstart', (e) => {
     const g = e.target.closest('.grip-dots');
     if (!g) return;
@@ -433,8 +473,12 @@ function bind() {
 }
 
 (async function boot() {
-  const saved = await loadState();
-  const initial = saved && validateState(saved) ? saved : makeDemoState();
+  const savedRaw = await loadState();
+  const saved = savedRaw && validateState(savedRaw) ? savedRaw : null;
+  const tourDone = localStorage.getItem(LS_TOUR) === '1';
+  const kind = resolveInitialState({ saved, tourDone });
+  const initial = kind === 'demo' ? makeDemoState() : (saved || createEmptyState());
+
   mgr = new StateManager(initial);
   if (!saved) await saveState(initial);
   mgr.subscribe(() => { render(); queueSave(); });
@@ -442,4 +486,9 @@ function bind() {
   render();
   $('#status-line').textContent = 'загружено ' + new Date().toLocaleTimeString('ru-RU');
   console.log('svod: ready');
+
+  if (kind === 'demo') {
+    // первый запуск: тур на демо, по завершении — чистый лист
+    runTour({ onDemo: true });
+  }
 })();

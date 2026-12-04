@@ -38,7 +38,6 @@ body {
 }
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 
-/* Скроллбары в собственной палитре */
 * { scrollbar-width: thin; scrollbar-color: var(--overlay) transparent; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track { background: transparent; }
@@ -95,6 +94,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .chip.on { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel-2)); }
 
 .bulk-bar { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); border-radius: var(--radius); background: color-mix(in srgb, var(--bad) 10%, var(--panel)); }
+[hidden] { display: none !important; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--gap); }
 .card {
@@ -122,7 +122,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .view-item { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .view-item button:first-child { flex: 1; text-align: left; }
 
-/* Drawer / modal / toast */
 .scrim { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(2px); z-index: 40; animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }
 .drawer {
@@ -134,7 +133,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .drawer h2 { margin: 0 0 12px; font-size: 15px; }
 .drawer .fld { display: grid; gap: 4px; margin-bottom: 10px; }
 .drawer .fld label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
-.drawer .offer-block { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--panel-2); }
+.drawer .offer-block { border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--panel-2); }
 .drawer .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .modal {
   position: fixed; z-index: 60; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -146,6 +145,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .modal h2 { margin: 0 0 12px; font-size: 15px; }
 .modal .fld { display: grid; gap: 4px; margin-bottom: 10px; }
 .modal .fld label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.modal .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.modal .offer-block { border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--panel-2); }
 .modal .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .toast-root { position: fixed; right: 16px; bottom: 40px; z-index: 70; display: flex; flex-direction: column; gap: 8px; }
 .toast {
@@ -156,5 +157,22 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .toast.warn { border-left-color: var(--warn); }
 .toast button { padding: 3px 9px; font-size: 12px; }
 
-/* Атрибут hidden должен побеждать display:flex у классов (bulk-bar и др.) */
-[hidden] { display: none !important; }
+/* driver.js popover — в нашей палитре */
+.driver-popover {
+  background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+  font-family: var(--font); font-size: 13.5px;
+}
+.driver-popover .driver-popover-title { color: var(--ink); font-size: 14.5px; font-weight: 650; }
+.driver-popover .driver-popover-description { color: var(--muted); line-height: 1.5; }
+.driver-popover .driver-popover-footer button {
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--ink);
+  border-radius: 8px; font: inherit;
+}
+.driver-popover .driver-popover-footer button:hover { border-color: var(--accent); }
+.driver-popover .driver-popover-next-btn { background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--info))); border-color: transparent; color: #fff; font-weight: 600; }
+.driver-popover-arrow-side-top { border-top-color: var(--line); }
+.driver-popover-arrow-side-bottom { border-bottom-color: var(--line); }
+.driver-popover-arrow-side-left { border-left-color: var(--line); }
+.driver-popover-arrow-side-right { border-right-color: var(--line); }

@@ -1,2 +1,314 @@
-// Точка входа UI. Пока заглушка: рендер появится в 2.2–2.3.
-console.log('svod: ready');
+// Оркестрация UI: состояние, автосейв, undo, поиск/фильтры/виды, drawer, модалки,
+// каталог, импорт/экспорт/бэкап, drag-and-drop, горячие клавиши.
+import { StateManager, createEmptyState, validateState, uid } from './state.js';
+import { loadState, saveState, debounce } from './storage.js';
+import { makeDemoState } from './demo-data.js';
+import { totals, comparison, SECTIONS, groupCalc } from './calc.js';
+import { renderSide, renderCards, esc } from './contractors.js';
+import { renderTable, renderPartial } from './table.js';
+import { openReport } from './report.js';
+import { fmtMoney } from './ui-logic.js';
+
+const $ = (s) => document.querySelector(s);
+const LS_VIEWS = 'svod-views-v1';
+const LS_PREFS = 'svod-prefs-v1';
+
+let mgr, view = { query: '', filter: 'all', sort: 'ord' };
+let selected = new Set(), views = [], catalog = [], drawerId = null, drawerMode = null, modalCb = null, dragId = null;
+
+const prefs = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
+if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
+if (prefs.density) document.documentElement.dataset.density = prefs.density;
+views = JSON.parse(localStorage.getItem(LS_VIEWS) || '[]');
+
+const persistPrefs = () => localStorage.setItem(LS_PREFS, JSON.stringify({
+  theme: document.documentElement.dataset.theme, density: document.documentElement.dataset.density
+}));
+const persistViews = () => localStorage.setItem(LS_VIEWS, JSON.stringify(views));
+
+const queueSave = debounce(async () => {
+  await saveState(mgr.getState());
+  $('#status-line').textContent = 'сохранено ' + new Date().toLocaleTimeString('ru-RU');
+}, 600);
+
+function mutate(fn, label) {
+  const next = structuredClone(mgr.getState());
+  fn(next);
+  mgr.setState(next, label);
+}
+
+function render() {
+  const s = mgr.getState();
+  const T = totals(s);
+  const cmp = comparison(s);
+  $('#tender-title').textContent = s.title || 'Свод тендеров';
+  $('#side-nav').innerHTML = renderSide(s, T, views);
+  $('#cards').innerHTML = renderCards(s, T, cmp);
+  $('#table-root').innerHTML = renderTable(s, view, selected) + renderPartial(cmp, s);
+  $('#bulk-bar').hidden = selected.size === 0;
+  $('#bulk-count').textContent = selected.size;
+  $('#btn-undo').disabled = !mgr.canUndo();
+  $('#btn-redo').disabled = !mgr.canRedo();
+  document.querySelectorAll('#chips .chip').forEach((ch) => ch.classList.toggle('on', ch.dataset.filter === view.filter));
+  if (drawerMode === 'row' && drawerId) renderDrawer();
+}
+
+function toast(msg, withUndo = false, warn = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (warn ? ' warn' : '');
+  el.innerHTML = `<span>${esc(msg)}</span>${withUndo ? '<button data-action="toast-undo">Отменить</button>' : ''}`;
+  $('#toast-root').append(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function openModal(title, body, onOk) {
+  modalCb = onOk;
+  $('#modal-root').innerHTML = `<div class="scrim" data-action="modal-cancel"></div>
+    <div class="modal"><h2>${esc(title)}</h2>${body}
+    <div class="acts"><button data-action="modal-cancel">Отмена</button><button class="primary" data-action="modal-ok">Подтвердить</button></div></div>`;
+  const f = $('#modal-root input, #modal-root select');
+  if (f) f.focus();
+}
+const closeModal = () => { modalCb = null; $('#modal-root').innerHTML = ''; };
+
+function renderDrawer() {
+  const s = mgr.getState();
+  if (drawerMode === 'catalog') {
+    $('#drawer-root').innerHTML = `<div class="scrim" data-action="close-drawer"></div>
+      <div class="drawer"><h2>Каталог товаров (${catalog.length})</h2>
+      <input id="cat-q" placeholder="Поиск по названию/артикулу" style="width:100%;margin-bottom:10px">
+      <div id="cat-list">${catList('')}</div>
+      <div class="acts" style="margin-top:12px"><button data-action="close-drawer">Закрыть</button></div></div>`;
+    $('#cat-q').addEventListener('input', (e) => { $('#cat-list').innerHTML = catList(e.target.value); });
+    return;
+  }
+  const p = s.positions.find((x) => x.id === drawerId);
+  if (!p) { closeDrawer(); return; }
+  const groups = [...new Set(s.positions.map((x) => x.group_id).filter(Boolean))];
+  $('#drawer-root').innerHTML = `<div class="scrim" data-action="close-drawer"></div>
+    <div class="drawer"><h2>${esc(p.name)}</h2>
+      <div class="fld"><label>Название</label><input data-edit="name" data-pos="${p.id}" value="${esc(p.name)}"></div>
+      <div class="row2">
+        <div class="fld"><label>Количество</label><input type="number" min="0" data-edit="qty" data-pos="${p.id}" value="${p.qty}"></div>
+        <div class="fld"><label>Единица</label><input data-edit="unit" data-pos="${p.id}" value="${esc(p.unit)}"></div>
+      </div>
+      <div class="fld"><label>Примечание</label><input data-edit="note" data-pos="${p.id}" value="${esc(p.note || '')}"></div>
+      <div class="fld"><label>Группа аналогов</label>
+        <select data-group="${p.id}"><option value="">— без группы —</option>
+        ${groups.map((g) => `<option value="${esc(g)}" ${p.group_id === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+        <option value="__new">+ новая группа…</option></select></div>
+      ${s.contractors.map((c) => {
+        const o = p.offers?.[c.id];
+        return `<div class="offer-block" style="--c:${c.color}"><b>${esc(c.name)}</b>
+          ${o ? `<div class="fld" style="margin-top:8px"><label>Товар</label><input data-edit="offer-name" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.name)}"></div>
+          <div class="row2"><div class="fld"><label>Артикул</label><input data-edit="art" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.art)}"></div>
+          <div class="fld"><label>Цена</label><input type="number" min="0" data-edit="price" data-pos="${p.id}" data-cid="${c.id}" value="${o.price}"></div></div>
+          <div class="fld"><label>Ссылка</label><input data-edit="url" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.url)}" placeholder="https://…"></div>`
+          : `<div style="margin-top:6px"><span class="missing">нет предложения</span> <button data-action="add-offer" data-pos="${p.id}" data-cid="${c.id}">+ добавить</button></div>`}
+        </div>`;
+      }).join('')}
+      <div class="acts" style="display:flex;gap:8px;justify-content:flex-end">
+        <button data-action="to-catalog" data-pos="${p.id}">В каталог…</button>
+        <button class="danger" data-action="del-position" data-id="${p.id}">Удалить</button>
+        <button data-action="close-drawer">Закрыть</button>
+      </div></div>`;
+}
+const closeDrawer = () => { drawerId = null; drawerMode = null; $('#drawer-root').innerHTML = ''; };
+
+function catList(q) {
+  const s = q.toLowerCase();
+  const list = catalog.filter((p) => !s || p.name.toLowerCase().includes(s) || (p.art || '').toLowerCase().includes(s));
+  if (!list.length) return '<div style="color:var(--muted)">Каталог пуст. Добавляйте товары из карточки позиции.</div>';
+  return list.map((p) => `<div class="offer-block" style="--c:var(--accent)"><b>${esc(p.name)}</b> <span style="color:var(--muted)">${esc(p.art || '')}</span>
+    ${Object.entries(p.offers || {}).map(([cid, o]) => `<div style="font-size:12px;color:var(--muted)">${esc(cid)}: ${fmtMoney(o.lastPrice)} · ${esc(o.lastSeen || '')}</div>`).join('')}</div>`).join('');
+}
+
+async function openCatalog() {
+  const r = await fetch('/api/products');
+  catalog = r.ok ? await r.json() : [];
+  drawerMode = 'catalog'; drawerId = null; renderDrawer();
+}
+
+async function download(url, name) {
+  const r = await fetch(url);
+  if (!r.ok) { toast('Не удалось получить файл', false, true); return; }
+  const b = await r.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Файл сохранён: ' + name);
+}
+const stamp = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+
+async function handleImport(file) {
+  openModal('Импорт файла', `<p>Заменить текущее состояние данными из <b>${esc(file.name)}</b>? Текущее состояние будет перезаписано (можно отменить через Ctrl+Z).</p>`, async () => {
+    let r;
+    if (file.name.endsWith('.json')) {
+      r = await fetch('/api/import/json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await file.text() });
+    } else {
+      r = await fetch('/api/import/sqlite', { method: 'POST', headers: { 'Content-Type': 'application/x-sqlite3' }, body: await file.arrayBuffer() });
+    }
+    if (!r.ok) { toast('Импорт отклонён сервером', false, true); return; }
+    const st = await (await fetch('/api/state')).json();
+    if (st.state) mgr.setState(st.state, 'Импорт');
+    toast('Импортировано: ' + file.name);
+  });
+}
+
+function commitEdit(el) {
+  const { pos, cid, edit } = el.dataset;
+  const v = el.value;
+  mutate((s) => {
+    const p = s.positions.find((x) => x.id === pos);
+    if (!p) return;
+    if (edit === 'name') p.name = v;
+    else if (edit === 'qty') p.qty = Math.max(0, parseFloat(v) || 0);
+    else if (edit === 'unit') p.unit = v;
+    else if (edit === 'note') p.note = v;
+    else if (cid) {
+      const o = p.offers[cid] || (p.offers[cid] = { name: '', art: '', url: '', price: 0 });
+      if (edit === 'price') o.price = Math.max(0, parseFloat(v) || 0);
+      else if (edit === 'art') o.art = v;
+      else if (edit === 'offer-name') o.name = v;
+      else if (edit === 'url') o.url = v;
+    }
+  }, 'Правка');
+}
+
+function bind() {
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-action]');
+    if (!t) {
+      const row = e.target.closest('tr.row');
+      if (row && !e.target.closest('input,button,select')) { drawerId = row.dataset.id; drawerMode = 'row'; renderDrawer(); }
+      return;
+    }
+    const a = t.dataset.action;
+    if (a === 'undo') mgr.undo();
+    else if (a === 'redo') mgr.redo();
+    else if (a === 'toast-undo') { mgr.undo(); t.closest('.toast').remove(); }
+    else if (a === 'chip') { view.filter = t.dataset.filter; render(); }
+    else if (a === 'theme') { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; persistPrefs(); }
+    else if (a === 'density') { const d = document.documentElement; d.dataset.density = d.dataset.density === 'compact' ? 'comfortable' : 'compact'; persistPrefs(); }
+    else if (a === 'add-position') openModal('Новая позиция', `
+      <div class="fld"><label>Секция</label><select id="np-sec">${SECTIONS.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="fld"><label>Название</label><input id="np-name" placeholder="Например: Блок питания"></div>
+      <div class="row2"><div class="fld"><label>Кол-во</label><input id="np-qty" type="number" min="0" value="1"></div>
+      <div class="fld"><label>Единица</label><input id="np-unit" value="шт"></div></div>`, () => {
+      const name = $('#np-name').value.trim();
+      if (!name) { toast('Укажите название', false, true); return; }
+      const id = uid();
+      mutate((s) => s.positions.push({ id, section: $('#np-sec').value, name, qty: Math.max(0, parseFloat($('#np-qty').value) || 0), unit: $('#np-unit').value || 'шт', note: '', delivery: false, ord: s.positions.length, offers: {} }), 'Новая позиция');
+      drawerId = id; drawerMode = 'row'; renderDrawer();
+    });
+    else if (a === 'add-contractor') openModal('Новый контрагент', `
+      <div class="fld"><label>Название</label><input id="nc-name" placeholder="Например: ONLINE-TRADE"></div>
+      <div class="row2"><div class="fld"><label>Цвет</label><input id="nc-color" type="color" value="#35d0ff"></div>
+      <div class="fld"><label>Примечание</label><input id="nc-note" placeholder="сайт"></div></div>`, () => {
+      const name = $('#nc-name').value.trim();
+      if (!name) { toast('Укажите название', false, true); return; }
+      mutate((s) => s.contractors.push({ id: uid(), name, color: $('#nc-color').value, note: $('#nc-note').value, ord: s.contractors.length }), 'Новый контрагент');
+    });
+    else if (a === 'del-contractor') {
+      const id = t.dataset.id;
+      const c = mgr.getState().contractors.find((x) => x.id === id);
+      openModal('Удалить контрагента?', `<p><b>${esc(c?.name)}</b> и все его предложения будут удалены из расчёта. Действие можно отменить.</p>`, () => {
+        mutate((s) => { s.contractors = s.contractors.filter((x) => x.id !== id); for (const p of s.positions) delete p.offers[id]; }, 'Удаление контрагента');
+        toast('Контрагент удалён', true);
+      });
+    }
+    else if (a === 'add-offer') { mutate((s) => { const p = s.positions.find((x) => x.id === t.dataset.pos); if (p) p.offers[t.dataset.cid] = { name: '', art: '', url: '', price: 0 }; }, 'Новое предложение'); drawerId = t.dataset.pos; drawerMode = 'row'; renderDrawer(); }
+    else if (a === 'del-position') {
+      const id = t.dataset.id;
+      mutate((s) => { s.positions = s.positions.filter((x) => x.id !== id); }, 'Удаление позиции');
+      selected.delete(id); closeDrawer(); toast('Позиция удалена', true);
+    }
+    else if (a === 'bulk-delete') openModal('Удалить выбранные?', `<p>Будет удалено позиций: <b>${selected.size}</b>. Действие можно отменить.</p>`, () => {
+      mutate((s) => { s.positions = s.positions.filter((x) => !selected.has(x.id)); }, 'Массовое удаление');
+      selected.clear(); toast('Выбранные позиции удалены', true);
+    });
+    else if (a === 'bulk-clear') { selected.clear(); render(); }
+    else if (a === 'save-view') openModal('Сохранить вид', `<div class="fld"><label>Название вида</label><input id="sv-name" placeholder="Например: только расхождения"></div>`, () => {
+      const name = $('#sv-name').value.trim(); if (!name) return;
+      views.push({ name, ...view }); persistViews(); render(); toast('Вид сохранён');
+    });
+    else if (a === 'apply-view') { const v = views[+t.dataset.i]; if (v) { view = { query: v.query, filter: v.filter, sort: v.sort }; $('#search').value = v.query; document.querySelector('[data-view-sort]').value = v.sort; render(); } }
+    else if (a === 'del-view') { views.splice(+t.dataset.i, 1); persistViews(); render(); }
+    else if (a === 'catalog') openCatalog();
+    else if (a === 'backup') download('/api/export/sqlite', `tender-${stamp()}.sqlite`);
+    else if (a === 'export-json') download('/api/export/json', `tender-${stamp()}.json`);
+    else if (a === 'import') $('#file-in').click();
+    else if (a === 'report') { if (!openReport(mgr.getState())) toast('Разрешите всплывающие окна для отчёта', false, true); }
+    else if (a === 'to-catalog') {
+      const p = mgr.getState().positions.find((x) => x.id === t.dataset.pos);
+      const offers = Object.fromEntries(Object.entries(p.offers || {}).filter(([, o]) => o.price > 0).map(([cid, o]) => [cid, { name: o.name, art: o.art, url: o.url, lastPrice: o.price }]));
+      openModal('Добавить в каталог?', `<p>Проверьте карточку перед сохранением:</p>
+        <div class="offer-block" style="--c:var(--accent)"><b>${esc(p.name)}</b><br>
+        ${Object.entries(offers).map(([cid, o]) => `<div style="font-size:12px;color:var(--muted)">${esc(cid)}: ${esc(o.name)} · ${esc(o.art)} · ${fmtMoney(o.lastPrice)}</div>`).join('') || '<i>нет предложений с ценой</i>'}</div>`, async () => {
+        const r = await fetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: uid(), name: p.name, art: Object.values(offers)[0]?.art || '', offers }) });
+        if (r.ok) { toast('Товар добавлен в каталог'); if (drawerMode === 'catalog') openCatalog(); }
+        else toast('Каталог отклонил запись', false, true);
+      });
+    }
+    else if (a === 'close-drawer') closeDrawer();
+    else if (a === 'modal-ok') { const cb = modalCb; closeModal(); if (cb) cb(); }
+    else if (a === 'modal-cancel') closeModal();
+  });
+
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.edit) commitEdit(el);
+    else if (el.dataset.select) { el.checked ? selected.add(el.dataset.select) : selected.delete(el.dataset.select); render(); }
+    else if (el.hasAttribute('data-view-sort')) { view.sort = el.value; render(); }
+    else if (el.dataset.group) {
+      const pid = el.dataset.group; let g = el.value;
+      if (g === '__new') { openModal('Новая группа', `<div class="fld"><label>Идентификатор группы</label><input id="ng-id" placeholder="например: grp-bp-600w"></div>`, () => {
+        const id = $('#ng-id').value.trim(); if (!id) return;
+        mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (p) p.group_id = id; }, 'Группа');
+      }); return; }
+      mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (!p) return; if (g) p.group_id = g; else delete p.group_id; }, 'Группа');
+    }
+    else if (el.id === 'file-in' && el.files[0]) { handleImport(el.files[0]); el.value = ''; }
+  });
+
+  document.addEventListener('input', (e) => { if (e.target.hasAttribute('data-view-query')) { view.query = e.target.value; render(); } });
+
+  document.addEventListener('dragstart', (e) => { const r = e.target.closest('tr.row'); if (!r) return; dragId = r.dataset.id; r.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragId); });
+  document.addEventListener('dragover', (e) => { const r = e.target.closest('tr.row'); if (!r || !dragId) return; e.preventDefault(); r.classList.add('over'); });
+  document.addEventListener('dragleave', (e) => { const r = e.target.closest('tr.row'); if (r) r.classList.remove('over'); });
+  document.addEventListener('drop', (e) => {
+    const r = e.target.closest('tr.row'); if (!r || !dragId) return; e.preventDefault();
+    const targetId = r.dataset.id;
+    mutate((s) => {
+      const src = s.positions.find((x) => x.id === dragId); const dst = s.positions.find((x) => x.id === targetId);
+      if (!src || !dst || src.section !== dst.section || src.id === dst.id) return;
+      const sec = s.positions.filter((x) => x.section === src.section).sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0));
+      const from = sec.findIndex((x) => x.id === src.id); const to = sec.findIndex((x) => x.id === dst.id);
+      sec.splice(from, 1); sec.splice(to, 0, src);
+      sec.forEach((x, i) => { x.ord = i; });
+    }, 'Перестановка');
+    dragId = null;
+  });
+  document.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('tr.over,tr.dragging').forEach((x) => x.classList.remove('over', 'dragging')); });
+
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); mgr.undo(); }
+    else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); mgr.redo(); }
+    else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').focus(); }
+    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveState(mgr.getState()).then(() => $('#status-line').textContent = 'сохранено ' + new Date().toLocaleTimeString('ru-RU')); }
+    else if (e.key === 'Escape') { closeModal(); closeDrawer(); }
+  });
+}
+
+(async function boot() {
+  const saved = await loadState();
+  const initial = saved && validateState(saved) ? saved : makeDemoState();
+  mgr = new StateManager(initial);
+  if (!saved) await saveState(initial);
+  mgr.subscribe(() => { render(); queueSave(); });
+  bind();
+  render();
+  $('#status-line').textContent = 'загружено ' + new Date().toLocaleTimeString('ru-RU');
+  console.log('svod: ready');
+})();

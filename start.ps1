@@ -132,21 +132,21 @@ $probeExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($probeExit -ne 0) {
   Write-Host '[deps] node_modules нет или собран под другой Node — выполняю npm ci...' -ForegroundColor Yellow
-  $ErrorActionPreference = 'Continue'
-  & $node.Npm ci --no-audit --no-fund
-  $ciExit = $LASTEXITCODE
+$ErrorActionPreference = 'Continue'
+  & $node.Npm run check
+  $chkExit = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
-  if ($ciExit -ne 0) { Fail 'npm ci завершился с ошибкой' }
+  if ($chkExit -ne 0) { Fail 'npm run check после установки зависимостей упал' }
 }
 
-# 4) vendor/driver для офлайн-тура: самовосстановление из node_modules
+# 4) vendor/driver для офлайн-тура: всегда синхронизируем IIFE-сборку из node_modules
 $vd  = Join-Path $root 'vendor\driver'
 $src = Join-Path $root 'node_modules\driver.js\dist'
-if ((Test-Path $src) -and -not (Test-Path (Join-Path $vd 'driver.js'))) {
+if (Test-Path $src) {
   New-Item -ItemType Directory -Force -Path $vd | Out-Null
   Copy-Item (Join-Path $src 'driver.js.iife.js') (Join-Path $vd 'driver.js') -Force
   Copy-Item (Join-Path $src 'driver.css') (Join-Path $vd 'driver.css') -Force
-  Write-Host '[ok] vendor/driver восстановлен из node_modules' -ForegroundColor Green
+  Write-Host '[ok] vendor/driver синхронизирован из node_modules (IIFE)' -ForegroundColor Green
 }
 
 # 5) порт должен быть свободен (свои хвосты уже убиты в шаге 0)

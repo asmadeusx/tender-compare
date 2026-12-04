@@ -1,10 +1,16 @@
-// Обучающий тур на демо-данных. 14 шагов, по завершении — чистый лист.
-// driver.js подключён глобально (vendor/driver/driver.js).
-// Безопасно работает в Node.js (для тестов): factory = null, startTour() вернёт null.
+// Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
+// driver.js подключён глобально (vendor/driver/driver.js, IIFE-сборка).
+// Реальная IIFE-сборка кладёт фабрику в window.driver.js; альтернативные
+// сборки — в window.driver.jsDriver / window.driver.driver / сам window.driver.
+// Модуль Node-safe: к window обращаемся только внутри вызовов.
 
-const factory = typeof window !== 'undefined'
-  ? (window.driver?.driver || window.driver)
-  : null;
+export function resolveDriverFactory(win) {
+  const g = win ? win.driver : undefined;
+  if (!g) return null;
+  if (typeof g === 'function') return g;
+  const cand = g.js || g.jsDriver || g.driver;
+  return typeof cand === 'function' ? cand : null;
+}
 
 export function resolveInitialState({ saved, tourDone }) {
   // saved — состояние с сервера/localStorage (уже валидировано снаружи или null)
@@ -24,68 +30,79 @@ export function tourSteps() {
       side: 'right', align: 'start' } },
     { element: '#cards', popover: {
       title: 'Карточки итогов',
-      description: 'Лидер по итогу, экономия относительно худшего предложения, смешанная корзина (лучшая цена каждой позиции у любого поставщика — сколько стоит собрать всё «из-под палки» и сколькими заказами), и число активных позиций.',
+      description: 'Лидер по итогу, экономия относительно худшего предложения, смешанная корзина (лучшая цена каждой позиции у любого поставщика — сколько стоит собрать всё и сколькими заказами), и число активных позиций.',
       side: 'bottom', align: 'start' } },
-    { element: '#table-root .grid thead tr:first-child', popover: {
-      title: 'Структура таблицы',
-      description: 'Слева — позиция, затем блоки поставщиков, справа — расхождение цен. Шапка и левая колонка закреплены при прокрутке.',
-      side: 'bottom', align: 'middle' } },
-    { element: '#table-root tr.row', popover: {
+    { element: '.grid thead', popover: {
+      title: 'Шапка таблицы',
+      description: 'Слева — позиция и количество; далее по колонке на каждого контрагента в его фирменном цвете. Итог колонки — сумма корзины этого поставщика с доставкой и скидками.',
+      side: 'bottom', align: 'start' } },
+    { element: '.grid tbody tr', popover: {
       title: 'Строка позиции',
-      description: 'Точка слева — перетащить позицию внутри секции. Чекбокс — выделить для массовых действий. Название, количество и единица редактируются прямо в таблице. Серая строка — qty=0, не участвует в расчёте.',
-      side: 'right', align: 'start' } },
-    { element: '#table-root tr.row td.ctr-c', popover: {
+      description: 'Название, количество и единица измерения редактируются прямо в строке. Перетаскивание за grip меняет порядок; Ctrl+Z откатывает любое изменение.',
+      side: 'bottom', align: 'start' } },
+    { element: '[data-tour=offers]', popover: {
       title: 'Предложения поставщиков',
-      description: 'На четыре колонки: товар, артикул, цена и сумма (qty × цена). Зелёная сумма — лучшее предложение строки. «нет предложения» — у этого поставщика позиции нет; это не ноль, а отсутствие.',
-      side: 'bottom', align: 'start' } },
-    { element: '#table-root .spread', popover: {
-      title: 'Расхождение цены',
-      description: 'Δ между лучшей и худшей ценой строки в процентах. Красный — расхождение больше 10%: стоит посмотреть, нет ли ошибки в артикуле.',
-      side: 'bottom', align: 'end' } },
+      description: 'В ячейке: название товара, артикул, ссылка на магазин и цена. Минимальная цена подсвечивается зелёным; нулевая цена у активной позиции — красная рамка «цена не указана».',
+      side: 'left', align: 'start' } },
+    { element: '[data-tour=spread]', popover: {
+      title: 'Расхождение цен',
+      description: 'Δ показывает разброс между минимальной и максимальной ценой позиции в процентах — сразу видно, где поставщики расходятся сильнее всего.',
+      side: 'left', align: 'start' } },
     { element: '#chips', popover: {
-      title: 'Фильтры',
-      description: '«С расхождением» — где цены сильно отличаются. «Без цены» — активные позиции с пустой ценой. «Частичные» — есть не у всех поставщиков. «Активные» — qty > 0.',
+      title: 'Поиск и фильтры',
+      description: 'Ctrl+K — поиск по названию позиции и артикулу предложения. Чипы фильтруют: все, активные, частичные, без цены, с расхождением. Сохранённые виды запоминают комбинацию фильтров.',
       side: 'bottom', align: 'start' } },
-    { element: '#search', popover: {
-      title: 'Поиск',
-      description: 'Ищет по названию позиции и по товарам/артикулам всех поставщиков. Регистр не важен, кириллица работает. Горячая клавиша Ctrl+K.',
-      side: 'bottom', align: 'start' } },
-    { element: '#table-root .grid tfoot', popover: {
-      title: 'Итоги',
-      description: 'Итог с доставкой и без, сумма доставки и скидок, победы по позициям. Позиции-аналоги (группы) считаются по минимуму, поэтому итог группы может быть ниже суммы строк.',
-      side: 'top', align: 'start' } },
-    { element: '#table-root tr.row input[type=checkbox]', popover: {
+    { element: '#bulk-bar', popover: {
       title: 'Массовые действия',
-      description: 'Выделите несколько строк — появится панель: удалить выбранные или сгруппировать их как аналоги. Группировка: позиции с одним group_id считаются взаимозаменяемыми.',
-      side: 'right', align: 'start' } },
-    { element: '.top-actions [data-action=add-position]', popover: {
-      title: 'Добавить позицию',
-      description: 'Кнопка «+ Позиция» открывает карточку с секцией, названием, количеством и единицей. «+ Контрагент» добавляет нового поставщика с цветом.',
+      description: 'Выделите строки чекбоксами — появится панель: удалить, изменить количество, связать в группу аналогов. Группа аналогов считается по лучшей цене внутри группы, а не по сумме строк.',
+      side: 'bottom', align: 'start' } },
+    { element: '.top-actions', popover: {
+      title: 'Действия шапки',
+      description: '«+Позиция» и «+Контрагент» открывают карточки добавления; «Отчёт» собирает стилизованный HTML-документ тендера для печати и сохранения в PDF.',
       side: 'bottom', align: 'end' } },
-    { element: '#table-root tr.row', popover: {
+    { element: '#drawer-root', popover: {
       title: 'Карточка позиции',
-      description: 'Клик по строке (мимо полей ввода) открывает карточку справа: там все поля позиции, предложения по каждому поставщику со ссылками, группа аналогов, кнопки «В каталог» и «Удалить».',
+      description: 'Клик по строке мимо полей ввода открывает карточку справа: все поля позиции, предложения по каждому поставщику со ссылками, группа аналогов, кнопки «В каталог» и «Удалить».',
       side: 'right', align: 'start' } },
+    { element: '.foot .hotkeys', popover: {
+      title: 'Горячие клавиши',
+      description: 'Ctrl+Z / Ctrl+Y — отмена и повтор, Ctrl+K — поиск, Ctrl+S — принудительное сохранение. Автосохранение в SQLite работает само, локальный фолбэк — localStorage.',
+      side: 'top', align: 'end' } },
     { element: '[data-tour=helpers]', popover: {
+      title: 'Демо и обучение',
+      description: '«📦 Демо» загружает пример ещё раз, «🎓 Обучение» перезапускает этот тур. Бэкап, экспорт и импорт — в том же блоке сайдбара.',
+      side: 'right', align: 'end' } },
+    { element: '.side', popover: {
       title: 'Вы готовы',
-      description: 'Сейчас демо-данные исчезнут — перед вами пустой тендер. «🎓 Обучение» перезапускает тур, «📦 Демо» загружает пример ещё раз. Бэкап, экспорт и импорт — там же. Удачи с закупками!',
+      description: 'Сейчас демо-данные исчезнут — перед вами пустой тендер. «🎓 Обучение» перезапустит тур, «📦 Демо» вернёт пример. Удачи с закупками!',
       side: 'right', align: 'end' } }
   ];
 }
 
 // onDone вызывается при любом завершении тура (кнопка/крестик/Esc).
 export function startTour(onDone) {
-  if (typeof factory !== 'function') { console.warn('[tour] driver.js не загружен'); return null; }
+  const win = typeof window !== 'undefined' ? window : null;
+  const factory = resolveDriverFactory(win);
+  if (!factory) {
+    console.warn('[tour] driver.js не загружен или фабрика не найдена; ключи window.driver:',
+      win && win.driver ? Object.keys(win.driver) : []);
+    return null;
+  }
   const d = factory({
     showProgress: true,
+    progressText: '{{current}} / {{total}}',
     animate: true,
-    opacity: 0.55,
-    steps: tourSteps(),
+    smoothScroll: true,
+    overlayOpacity: 0.55,
+    stagePadding: 6,
+    stageRadius: 10,
+    allowClose: true,
+    showButtons: ['next', 'previous', 'close'],
     nextBtnText: 'Вперёд',
     prevBtnText: 'Назад',
-    doneBtnText: 'Начать работу',
-    onDestroyStarted: () => { onDone?.(); },
-    onDestroyed: () => { onDone?.(); }
+    doneBtnText: 'Завершить',
+    steps: tourSteps(),
+    onDestroyed: () => { if (typeof onDone === 'function') onDone(); }
   });
   d.drive();
   return d;

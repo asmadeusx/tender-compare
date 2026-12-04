@@ -545,3 +545,68 @@ function bind() {
     }
   });
 })();
+
+/* ============ БЭКАП В UI: кнопка серверного снимка + строка последнего бэкапа (append-only) ============ */
+(function bindServerBackup() {
+  let tries = 0;
+  const wait = setInterval(() => {
+    tries += 1;
+    const anchor = document.querySelector('[data-action="backup"]');
+    if (anchor) { clearInterval(wait); setup(anchor); }
+    else if (tries > 50) clearInterval(wait); // сайдбар так и не появился — молча выходим
+  }, 100);
+
+  function setup(anchor) {
+    // Транспортный экспорт переименовываем, чтобы не было двух «бэкапов» с разным смыслом
+    const aLab = anchor.querySelector('.mi-t') || anchor;
+    if (aLab.textContent.includes('Бэкап')) aLab.textContent = 'Скачать .sqlite';
+    const aSub = anchor.querySelector('.mi-s');
+    if (aSub) aSub.textContent = 'Файл текущего состояния — храните рядом с приложением';
+
+    // Кнопка серверного бэкапа: клон сохраняет стили сайдбара/меню
+    const btn = anchor.cloneNode(true);
+    btn.dataset.action = 'server-backup';
+    const bLab = btn.querySelector('.mi-t') || btn;
+    bLab.textContent = '💾 Бэкап';
+    const bSub = btn.querySelector('.mi-s');
+    if (bSub) bSub.textContent = 'Снимок БД на сервере, папка backups/';
+    anchor.parentNode.insertBefore(btn, anchor);
+
+    const line = document.createElement('div');
+    line.className = 'side-note';
+    line.id = 'lastBackupLine';
+    line.textContent = 'Последний бэкап: —';
+    btn.parentNode.insertBefore(line, btn.nextSibling);
+
+    const fmt = (f) => f.replace(/^tender-/, '').replace(/\.sqlite$/, '')
+      .replace(/(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})\d*/, '$1-$2-$3 $4:$5');
+    const refresh = async () => {
+      try {
+        const j = await (await fetch('/api/backups')).json();
+        const b = (j.backups || [])[0];
+        line.textContent = b ? `Последний бэкап: ${fmt(b.file)} (${Math.round(b.bytes / 1024)} КБ)` : 'Последний бэкап: —';
+      } catch {
+        line.textContent = 'Последний бэкап: — (сервер недоступен)';
+      }
+    };
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-action="server-backup"]');
+      if (!t) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      (async () => {
+        try {
+          const r = await fetch('/api/backup', { method: 'POST' });
+          const j = await r.json();
+          if (!r.ok || !j.ok) throw new Error(j.error || 'server error');
+          showToast(`Бэкап создан: ${j.file}`, 'ok');
+          refresh();
+        } catch (err) {
+          showToast(`Не удалось создать бэкап: ${err.message}`, 'warn');
+        }
+      })();
+    });
+    refresh();
+  }
+})();

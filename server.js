@@ -1,13 +1,16 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { join, normalize, extname } from 'node:path';
+import { join, normalize, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { groupCalc } from './js/calc.js';
 import { tmpdir } from 'node:os';
 import { validateState } from './js/state.js';
+import Database from 'better-sqlite3';
+import { createBackup, listBackups, rotateBackups, DEFAULT_DIR } from './scripts/backup.mjs';
+
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = process.env.SVOD_HOST || '127.0.0.1';
@@ -334,115 +337,135 @@ export function createApp(db) {
         return sendJson(res, 200, product);
       }
 
-    if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
-    const id = p.split('/').pop();
-    const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
-    if (!ex) return sendJson(res, 404, { error: 'product not found' });
-    db.prepare('DELETE FROM products WHERE id = ?').run(id);
-    return sendJson(res, 200, { ok: true, id });
-  }
-  if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
-    const id = p.split('/').pop();
-    const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
-    if (!ex) return sendJson(res, 404, { error: 'product not found' });
-    db.prepare('DELETE FROM products WHERE id = ?').run(id);
-    return sendJson(res, 200, { ok: true, id });
-  }
-// === Группы аналогов ===
-  if (p === '/api/groups' && req.method === 'GET') {
-    const { state } = getState(db);
-    if (!state) return sendJson(res, 200, []);
-    return sendJson(res, 200, groupCalc(state));
-  }
-
-  const groupRoute = p.match(/^\/api\/positions\/([^/]+)\/group$/);
-  if (groupRoute && req.method === 'PUT') {
-    const id = decodeURIComponent(groupRoute[1]);
-    const raw = await readBody(req);
-    let body;
-    try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-    if (!body || typeof body !== 'object' || !('group_id' in body)) {
-      return sendJson(res, 400, { error: 'group_id is required' });
-    }
-    const gid = body.group_id;
-    if (gid !== null && (typeof gid !== 'string' || gid.trim() === '' || gid.length > 100)) {
-      return sendJson(res, 400, { error: 'group_id must be null or non-empty string' });
-    }
-    const { state } = getState(db);
-    if (!state) return sendJson(res, 404, { error: 'state not found' });
-    const pos = (state.positions || []).find((x) => x.id === id);
-    if (!pos) return sendJson(res, 404, { error: 'position not found' });
-    if (gid && pos.section === 'discounts') {
-      return sendJson(res, 400, { error: 'discounts cannot be grouped' });
-    }
-    if (gid) pos.group_id = gid.trim(); else delete pos.group_id;
-    setState(db, state);
-    return sendJson(res, 200, { id, group_id: pos.group_id ?? null });
-  }
-
-  // === Импорт/экспорт ===
-  if (p === '/api/export/json' && req.method === 'GET') {
-    return sendJson(res, 200, exportEnvelope(db));
-  }
-
-  if (p === '/api/export/sqlite' && req.method === 'GET') {
-    const tmpFile = join(tmpdir(), `svod-export-${randomUUID()}.sqlite`);
-    try {
-      db.prepare('VACUUM INTO ?').run(tmpFile); // консистентный снимок даже при активной WAL
-      const buf = await readFile(tmpFile);
-      res.writeHead(200, {
-        'Content-Type': 'application/x-sqlite3',
-        'Content-Disposition': 'attachment; filename="tender-compare.sqlite"',
-        'Content-Length': buf.length
-      });
-      return res.end(buf);
-    } finally {
-      rmSync(tmpFile, { force: true });
-    }
-  }
-
-  if (p === '/api/import/json' && req.method === 'POST') {
-    const raw = await readBody(req);
-    let env;
-    try { env = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
-    try {
-      return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
-    } catch (e) {
-      return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
-    }
-  }
-
-  if (p === '/api/import/sqlite' && req.method === 'POST') {
-    const buf = await readBodyBuffer(req);
-    const tmpFile = join(tmpdir(), `svod-import-${randomUUID()}.sqlite`);
-    let src = null;
-    try {
-      writeFileSync(tmpFile, buf);
-      src = new Database(tmpFile, { readonly: true });
-      if (src.pragma('integrity_check', { simple: true }) !== 'ok') {
-        return sendJson(res, 400, { error: 'corrupt sqlite file' });
+      if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
+        const id = p.split('/').pop();
+        const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
+        if (!ex) return sendJson(res, 404, { error: 'product not found' });
+        db.prepare('DELETE FROM products WHERE id = ?').run(id);
+        return sendJson(res, 200, { ok: true, id });
       }
-      const v = src.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
-      const cur = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
-      if (!v || Number(v.value) > Number(cur.value)) {
-        return sendJson(res, 400, { error: 'missing or newer schema' });
+      if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
+        const id = p.split('/').pop();
+        const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
+        if (!ex) return sendJson(res, 404, { error: 'product not found' });
+        db.prepare('DELETE FROM products WHERE id = ?').run(id);
+        return sendJson(res, 200, { ok: true, id });
       }
-      const env = exportEnvelope(src);
-      src.close(); src = null;
-      try {
-        return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
-      } catch (e) {
-        return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+      // === Группы аналогов ===
+      if (p === '/api/groups' && req.method === 'GET') {
+        const { state } = getState(db);
+        if (!state) return sendJson(res, 200, []);
+        return sendJson(res, 200, groupCalc(state));
       }
-    } catch (e) {
-      return sendJson(res, 400, { error: 'not a valid sqlite database' });
-    } finally {
-      try { src?.close(); } catch {}
-      rmSync(tmpFile, { force: true });
-    }
-  }
+
+      const groupRoute = p.match(/^\/api\/positions\/([^/]+)\/group$/);
+      if (groupRoute && req.method === 'PUT') {
+        const id = decodeURIComponent(groupRoute[1]);
+        const raw = await readBody(req);
+        let body;
+        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        if (!body || typeof body !== 'object' || !('group_id' in body)) {
+          return sendJson(res, 400, { error: 'group_id is required' });
+        }
+        const gid = body.group_id;
+        if (gid !== null && (typeof gid !== 'string' || gid.trim() === '' || gid.length > 100)) {
+          return sendJson(res, 400, { error: 'group_id must be null or non-empty string' });
+        }
+        const { state } = getState(db);
+        if (!state) return sendJson(res, 404, { error: 'state not found' });
+        const pos = (state.positions || []).find((x) => x.id === id);
+        if (!pos) return sendJson(res, 404, { error: 'position not found' });
+        if (gid && pos.section === 'discounts') {
+          return sendJson(res, 400, { error: 'discounts cannot be grouped' });
+        }
+        if (gid) pos.group_id = gid.trim(); else delete pos.group_id;
+        setState(db, state);
+        return sendJson(res, 200, { id, group_id: pos.group_id ?? null });
+      }
+
+      // === Импорт/экспорт ===
+      if (p === '/api/export/json' && req.method === 'GET') {
+        return sendJson(res, 200, exportEnvelope(db));
+      }
+
+      if (p === '/api/export/sqlite' && req.method === 'GET') {
+        const tmpFile = join(tmpdir(), `svod-export-${randomUUID()}.sqlite`);
+        try {
+          db.prepare('VACUUM INTO ?').run(tmpFile); // консистентный снимок даже при активной WAL
+          const buf = await readFile(tmpFile);
+          res.writeHead(200, {
+            'Content-Type': 'application/x-sqlite3',
+            'Content-Disposition': 'attachment; filename="tender-compare.sqlite"',
+            'Content-Length': buf.length
+          });
+          return res.end(buf);
+        } finally {
+          rmSync(tmpFile, { force: true });
+        }
+      }
+
+      if (p === '/api/import/json' && req.method === 'POST') {
+        const raw = await readBody(req);
+        let env;
+        try { env = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+        try {
+          return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
+        } catch (e) {
+          return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+        }
+      }
+
+      if (p === '/api/import/sqlite' && req.method === 'POST') {
+        const buf = await readBodyBuffer(req);
+        const tmpFile = join(tmpdir(), `svod-import-${randomUUID()}.sqlite`);
+        let src = null;
+        try {
+          writeFileSync(tmpFile, buf);
+          src = new Database(tmpFile, { readonly: true });
+          if (src.pragma('integrity_check', { simple: true }) !== 'ok') {
+            return sendJson(res, 400, { error: 'corrupt sqlite file' });
+          }
+          const v = src.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+          const cur = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+          if (!v || Number(v.value) > Number(cur.value)) {
+            return sendJson(res, 400, { error: 'missing or newer schema' });
+          }
+          const env = exportEnvelope(src);
+          src.close(); src = null;
+          try {
+            return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
+          } catch (e) {
+            return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+          }
+        } catch (e) {
+          return sendJson(res, 400, { error: 'not a valid sqlite database' });
+        } finally {
+          try { src?.close(); } catch { }
+          rmSync(tmpFile, { force: true });
+        }
+      }
 
       // === Прочие эндпоинты ===
+      // === Серверные бэкапы: снимок в backups/ + список для UI ===
+      if (p === '/api/backup' && req.method === 'POST') {
+        const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
+        try {
+          const r = createBackup(DB_PATH, bdir);
+          const removed = rotateBackups(bdir);
+          const st = statSync(r.file);
+          return sendJson(res, 200, { ok: true, file: basename(r.file), bytes: st.size, at: st.mtime.toISOString(), rotated: removed.length });
+        } catch (e) {
+          return sendJson(res, 500, { error: 'backup failed: ' + e.message });
+        }
+      }
+      if (p === '/api/backups' && req.method === 'GET') {
+        const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
+        const backups = listBackups(bdir).reverse().map((f) => {
+          const st = statSync(join(bdir, f));
+          return { file: f, bytes: st.size, at: st.mtime.toISOString() };
+        });
+        return sendJson(res, 200, { ok: true, backups });
+      }
       if (p === '/api/health' && req.method === 'GET') {
         const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
         return sendJson(res, 200, { ok: true, schema_version: v ? Number(v.value) : null });

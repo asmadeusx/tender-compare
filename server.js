@@ -475,31 +475,31 @@ export function createApp(db) {
           return sendJson(res, 400, { error: 'flags must be booleans' });
         }
 
-        const reset = db.transaction(() => {
-          const removed = { state: false, catalog: false, factory: false };
+        const removed = db.transaction(() => {
+          const r = { state: false, catalog: false, factory: false };
 
           if (state || factory) {
             db.prepare("DELETE FROM kv_state WHERE key = 'state'").run();
-            removed.state = true;
+            r.state = true;
           }
 
           if (catalog || factory) {
             db.prepare('DELETE FROM product_offers').run();
             db.prepare('DELETE FROM products').run();
-            removed.catalog = true;
+            r.catalog = true;
           }
 
           if (factory) {
             db.prepare("DELETE FROM kv_state WHERE key != 'schema_version'").run();
-            removed.factory = true;
+            r.factory = true;
           }
 
-          return removed;
+          return r;
         })();
 
         return sendJson(res, 200, { ok: true, removed });
       }
-      
+
       // === Прочие эндпоинты ===
       if (p === '/api/health' && req.method === 'GET') {
         const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
@@ -520,7 +520,8 @@ export function createApp(db) {
       if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' });
       return await serveStatic(res, p, req.method);
-    } catch (err) {
+        } catch (err) {
+      console.error('[svod] ERROR', req.method, req.url, err.message, err.stack?.split('\n')[1]?.trim());
       const code = err.code === 413 ? 413 : 500;
       return sendJson(res, code, { error: code === 413 ? 'payload too large' : 'internal error' });
     }

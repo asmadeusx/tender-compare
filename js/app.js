@@ -611,7 +611,7 @@ function bind() {
   }
 })();
 
-/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only, устойчив к перерисовке) ============ */
+/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only) ============ */
 (function bindReset() {
   const ANCHOR_SELECTOR = '[data-action="server-backup"]';
   const BTN_SELECTOR = '[data-action="reset"]';
@@ -654,11 +654,12 @@ function bind() {
 
   init();
 
-  // Делегированный обработчик для чекбоксов сброса (работает даже после перерисовки модалки)
+  // Делегирование: мастер-логика "Заводской сброс"
   document.addEventListener('change', (e) => {
     if (e.target.id === 'reset-factory') {
       const stateCb = document.getElementById('reset-state');
       const catalogCb = document.getElementById('reset-catalog');
+      if (!stateCb || !catalogCb) return;
       if (e.target.checked) {
         stateCb.checked = true;
         catalogCb.checked = true;
@@ -671,12 +672,60 @@ function bind() {
     }
   });
 
+  // Делегирование: клик по кнопке сброса
   document.addEventListener('click', (e) => {
     const t = e.target.closest(BTN_SELECTOR);
     if (!t) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     openResetModal();
+  });
+
+  // Делегирование: клик по "Подтвердить" в первой модалке
+  document.addEventListener('click', (e) => {
+    if (e.target.id !== 'reset-confirm-btn') return;
+    const state = document.getElementById('reset-state')?.checked || false;
+    const catalog = document.getElementById('reset-catalog')?.checked || false;
+    const factory = document.getElementById('reset-factory')?.checked || false;
+    const backup = document.getElementById('reset-backup')?.checked || false;
+    openConfirmModal(state, catalog, factory, backup);
+  });
+
+  // Делегирование: клик по "Да, удалить" во второй модалке
+  document.addEventListener('click', async (e) => {
+    if (e.target.id !== 'reset-final-btn') return;
+    const state = window.__resetState;
+    const catalog = window.__resetCatalog;
+    const factory = window.__resetFactory;
+    const backup = window.__resetBackup;
+
+    try {
+      if (backup) {
+        showToast('Создаю бэкап…', 'info');
+        const br = await fetch('/api/backup', { method: 'POST' });
+        const bj = await br.json();
+        if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
+        showToast(`Бэкап создан: ${bj.file}`, 'ok');
+      }
+
+      const r = await fetch('/api/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state, catalog, factory })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
+
+      if (factory) {
+        localStorage.removeItem('svod-tour-done');
+        localStorage.removeItem('svod-tour-active');
+      }
+
+      showToast('Сброс выполнен', 'ok');
+      setTimeout(() => location.reload(), 800);
+    } catch (err) {
+      showToast(`Ошибка сброса: ${err.message}`, 'warn');
+    }
   });
 
   function openResetModal() {
@@ -699,16 +748,21 @@ function bind() {
         <span>Сделать бэкап перед сбросом</span>
       </label>
     `;
-    openModal('🔄 Сброс данных', body, () => {
-      const state = document.getElementById('reset-state')?.checked || false;
-      const catalog = document.getElementById('reset-catalog')?.checked || false;
-      const factory = document.getElementById('reset-factory')?.checked || false;
-      const backup = document.getElementById('reset-backup')?.checked || false;
-      openConfirmModal(state, catalog, factory, backup);
-    });
+    // Передаём пустой колбэк — реальная логика в делегированном обработчике на #reset-confirm-btn
+    openModal('🔄 Сброс данных', body, () => {});
+    // Добавляем ID к встроенной кнопке "Подтвердить"
+    setTimeout(() => {
+      const confirmBtn = document.querySelector('.modal .btn-primary, .modal button:last-child');
+      if (confirmBtn) confirmBtn.id = 'reset-confirm-btn';
+    }, 50);
   }
 
   function openConfirmModal(state, catalog, factory, backup) {
+    window.__resetState = state;
+    window.__resetCatalog = catalog;
+    window.__resetFactory = factory;
+    window.__resetBackup = backup;
+
     const summary = [];
     if (state) summary.push('данные тендера');
     if (catalog) summary.push('каталог товаров');
@@ -718,34 +772,10 @@ function bind() {
       <p class="m-text">Будут удалены: <strong>${summary.join(', ')}</strong>.</p>
       <p class="m-text">Это действие <strong>необратимо</strong>.</p>
     `;
-    openModal('⚠️ Подтверждение сброса', body, async () => {
-      try {
-        if (backup) {
-          showToast('Создаю бэкап…', 'info');
-          const br = await fetch('/api/backup', { method: 'POST' });
-          const bj = await br.json();
-          if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
-          showToast(`Бэкап создан: ${bj.file}`, 'ok');
-        }
-
-        const r = await fetch('/api/reset', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ state, catalog, factory })
-        });
-        const j = await r.json();
-        if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
-
-        if (factory) {
-          localStorage.removeItem('svod-tour-done');
-          localStorage.removeItem('svod-tour-active');
-        }
-
-        showToast('Сброс выполнен', 'ok');
-        setTimeout(() => location.reload(), 800);
-      } catch (err) {
-        showToast(`Ошибка сброса: ${err.message}`, 'warn');
-      }
-    });
+    openModal('⚠️ Подтверждение сброса', body, () => {});
+    setTimeout(() => {
+      const confirmBtn = document.querySelector('.modal .btn-primary, .modal button:last-child');
+      if (confirmBtn) confirmBtn.id = 'reset-final-btn';
+    }, 50);
   }
 })();

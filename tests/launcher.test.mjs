@@ -15,6 +15,12 @@ test('start.ps1: UTF-8 with BOM (Windows PowerShell 5.1)', () => {
   assert.equal(buf[2], 0xBF);
 });
 
+test('start.ps1: кириллица не испорчена двойной перекодировкой', () => {
+  const txt = readFileSync('start.ps1', 'utf8');
+  assert.match(txt, /СВОД/, 'нет «СВОД» — файл перекодирован (mojibake)');
+  assert.match(txt, /ошибка/, 'нет «ошибка» — файл перекодирован (mojibake)');
+});
+
 test('tools/ игнорируется git (portable Node не коммитим)', () => {
   const gi = readFileSync('.gitignore', 'utf8');
   assert.match(gi, /^tools\/?$/m);

@@ -3,6 +3,8 @@
 // в window.driver.js / .jsDriver / .driver / вложенный namespace), а если глобал
 // не распознан — динамическим импортом ESM-сборки vendor/driver/driver.module.js.
 // Каждый шаг несёт element + fallbacks: подсветка всегда целится в ВИДИМЫЙ узел.
+// Любое закрытие (последний шаг, крестик, «Прервать обучение», Esc) funnel'ится
+// в destroy() → onDestroyed → onDone({ finished }) ровно один раз.
 // Модуль Node-safe: window/document/import трогаются только внутри вызовов.
 
 function pickFactory(ns) {
@@ -56,10 +58,10 @@ export function tourSteps() {
       title: 'Строка позиции',
       description: 'Название, количество и единица измерения редактируются прямо в строке. Перетаскивание за grip меняет порядок; Ctrl+Z откатывает любое изменение.',
       side: 'bottom', align: 'start' } },
-        { element: '.grid tr.row:first-of-type td:nth-child(2)', fallbacks: ['.grid tr.row td:nth-child(2)', '.grid tr.row:first-of-type'], popover: {
+    { element: '.grid tr.row:first-of-type td.pos + td', fallbacks: ['.grid tr.row:first-of-type td:nth-child(4)', '.grid tr.row td.pos + td'], popover: {
       title: 'Предложения поставщиков',
-      description: 'Подсвечена ячейка первого поставщика: название товара, артикул, ссылка на магазин и цена. Минимальная цена подсвечивается зелёным; нулевая цена у активной позиции — красная рамка «цена не указана».',
-      side: 'left', align: 'start' } },
+      description: 'Подсвечена ячейка товара первого поставщика (DNS-SHOP): название и ссылка на магазин; правее в соседних колонках — артикул, цена и сумма. Минимальная цена подсвечивается зелёным; нулевая цена у активной позиции — красная рамка «цена не указана».',
+      side: 'bottom', align: 'start' } },
     { element: '.grid tr.row:first-of-type td:last-child', fallbacks: ['.grid tr.row td:last-child', '.grid tr.row:first-of-type'], popover: {
       title: 'Расхождение цен',
       description: 'Подсвечена крайняя правая ячейка строки: Δ показывает разброс между минимальной и максимальной ценой позиции в процентах — сразу видно, где поставщики расходятся сильнее всего.',
@@ -113,22 +115,32 @@ function resolveVisibleSteps() {
   });
 }
 
-// Возвращает handle сразу (синхронный контракт app.js сохраняется); если глобал
-// не распознан, тур доедет после загрузки ESM-сборки. onDone — при любом закрытии.
+// onDone({ finished }) вызывается ровно один раз при ЛЮБОМ завершении тура.
+// finished = true, если тур дошёл до последнего шага (кнопка «Завершить»).
 export function startTour(onDone) {
   const win = typeof window !== 'undefined' ? window : null;
   let instance = null;
-  let cancelled = false;
+  let done = false;
+  let stepCount = 0;
   const handle = {
-    destroy() { cancelled = true; if (instance) instance.destroy(); },
+    destroy() { if (instance) instance.destroy(); },
     get instance() { return instance; }
   };
+  const finish = () => {
+    if (done) return;
+    done = true;
+    let finished = false;
+    try { finished = (instance.getActiveIndex?.() ?? -1) === stepCount - 1; } catch {}
+    if (typeof onDone === 'function') onDone({ finished });
+  };
   const boot = (factory) => {
-    if (cancelled) return;
+    if (done) return;
     if (typeof factory !== 'function') {
       console.warn('[tour] фабрика driver.js не найдена ни в window.driver, ни в ESM-сборке');
       return;
     }
+    const steps = resolveVisibleSteps();
+    stepCount = steps.length;
     instance = factory({
       showProgress: true,
       progressText: '{{current}} / {{total}}',
@@ -143,8 +155,26 @@ export function startTour(onDone) {
       nextBtnText: 'Вперёд',
       prevBtnText: 'Назад',
       doneBtnText: 'Завершить',
-      steps: resolveVisibleSteps(),
-      onDestroyed: () => { if (typeof onDone === 'function') onDone(); }
+      steps,
+      onPopoverRender: (popover) => {
+        if (!popover) return;
+        // Кнопка «Прервать обучение» — тот же эффект, что крестик и Esc.
+        if (!popover.querySelector('[data-tour-abort]')) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'driver-popover-navigation-btn';
+          btn.dataset.tourAbort = '1';
+          btn.textContent = 'Прервать обучение';
+          btn.addEventListener('click', (e) => { e.stopPropagation(); if (instance) instance.destroy(); });
+          const nav = popover.querySelector('.driver-popover-navigation-buttons');
+          if (nav) nav.prepend(btn); else popover.append(btn);
+        }
+        // Нативный крестик некоторых сборок лишь прячет popover без destroy —
+        // форсируем destroy, чтобы onDone сработал всегда.
+        popover.querySelector('.driver-popover-close-btn')
+          ?.addEventListener('click', () => { if (instance) instance.destroy(); });
+      },
+      onDestroyed: finish
     });
     instance.drive();
   };

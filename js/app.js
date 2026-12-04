@@ -654,46 +654,36 @@ function bind() {
 
   init();
 
-  // Делегирование: мастер-логика "Заводской сброс"
-  document.addEventListener('change', (e) => {
-    if (e.target.id === 'reset-factory') {
-      const stateCb = document.getElementById('reset-state');
-      const catalogCb = document.getElementById('reset-catalog');
-      if (!stateCb || !catalogCb) return;
-      if (e.target.checked) {
-        stateCb.checked = true;
-        catalogCb.checked = true;
-        stateCb.disabled = true;
-        catalogCb.disabled = true;
-      } else {
-        stateCb.disabled = false;
-        catalogCb.disabled = false;
-      }
+  // Глобальные функции для inline-обработчиков
+  window.__resetHandleFactoryChange = function() {
+    const factoryCb = document.getElementById('reset-factory');
+    const stateCb = document.getElementById('reset-state');
+    const catalogCb = document.getElementById('reset-catalog');
+    if (!factoryCb || !stateCb || !catalogCb) return;
+    if (factoryCb.checked) {
+      stateCb.checked = true;
+      catalogCb.checked = true;
+      stateCb.disabled = true;
+      catalogCb.disabled = true;
+    } else {
+      stateCb.disabled = false;
+      catalogCb.disabled = false;
     }
-  });
+  };
 
-  // Делегирование: клик по кнопке сброса
-  document.addEventListener('click', (e) => {
-    const t = e.target.closest(BTN_SELECTOR);
-    if (!t) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    openResetModal();
-  });
-
-  // Делегирование: клик по "Подтвердить" в первой модалке
-  document.addEventListener('click', (e) => {
-    if (e.target.id !== 'reset-confirm-btn') return;
+  window.__resetConfirm = function() {
     const state = document.getElementById('reset-state')?.checked || false;
     const catalog = document.getElementById('reset-catalog')?.checked || false;
     const factory = document.getElementById('reset-factory')?.checked || false;
     const backup = document.getElementById('reset-backup')?.checked || false;
+    window.__resetState = state;
+    window.__resetCatalog = catalog;
+    window.__resetFactory = factory;
+    window.__resetBackup = backup;
     openConfirmModal(state, catalog, factory, backup);
-  });
+  };
 
-  // Делегирование: клик по "Да, удалить" во второй модалке
-  document.addEventListener('click', async (e) => {
-    if (e.target.id !== 'reset-final-btn') return;
+  window.__resetFinal = async function() {
     const state = window.__resetState;
     const catalog = window.__resetCatalog;
     const factory = window.__resetFactory;
@@ -726,6 +716,14 @@ function bind() {
     } catch (err) {
       showToast(`Ошибка сброса: ${err.message}`, 'warn');
     }
+  };
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest(BTN_SELECTOR);
+    if (!t) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openResetModal();
   });
 
   function openResetModal() {
@@ -740,7 +738,7 @@ function bind() {
         <span>Очистить каталог товаров</span>
       </label>
       <label class="reset-option">
-        <input type="checkbox" id="reset-factory">
+        <input type="checkbox" id="reset-factory" onchange="window.__resetHandleFactoryChange()">
         <span>Заводской сброс (всё выше + сброс флагов → при следующем запуске откроется обучение)</span>
       </label>
       <label class="reset-option">
@@ -748,21 +746,10 @@ function bind() {
         <span>Сделать бэкап перед сбросом</span>
       </label>
     `;
-    // Передаём пустой колбэк — реальная логика в делегированном обработчике на #reset-confirm-btn
-    openModal('🔄 Сброс данных', body, () => {});
-    // Добавляем ID к встроенной кнопке "Подтвердить"
-    setTimeout(() => {
-      const confirmBtn = document.querySelector('.modal .btn-primary, .modal button:last-child');
-      if (confirmBtn) confirmBtn.id = 'reset-confirm-btn';
-    }, 50);
+    openModal('🔄 Сброс данных', body, () => window.__resetConfirm());
   }
 
   function openConfirmModal(state, catalog, factory, backup) {
-    window.__resetState = state;
-    window.__resetCatalog = catalog;
-    window.__resetFactory = factory;
-    window.__resetBackup = backup;
-
     const summary = [];
     if (state) summary.push('данные тендера');
     if (catalog) summary.push('каталог товаров');
@@ -772,10 +759,6 @@ function bind() {
       <p class="m-text">Будут удалены: <strong>${summary.join(', ')}</strong>.</p>
       <p class="m-text">Это действие <strong>необратимо</strong>.</p>
     `;
-    openModal('⚠️ Подтверждение сброса', body, () => {});
-    setTimeout(() => {
-      const confirmBtn = document.querySelector('.modal .btn-primary, .modal button:last-child');
-      if (confirmBtn) confirmBtn.id = 'reset-final-btn';
-    }, 50);
+    openModal('⚠️ Подтверждение сброса', body, () => window.__resetFinal());
   }
 })();

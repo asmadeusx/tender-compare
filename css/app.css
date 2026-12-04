@@ -276,3 +276,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .btn-danger:hover {
   background: #e04050;
 }
+
+.btn-danger {
+  color: var(--red, #ff5063);
+  border-color: var(--red, #ff5063);
+}
+.btn-danger:hover {
+  background: var(--red, #ff5063);
+  color: #fff;
+}

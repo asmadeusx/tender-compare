@@ -64,6 +64,8 @@ function toast(msg, withUndo = false, warn = false) {
   setTimeout(() => el.remove(), 6000);
 }
 
+// ВАЖНО: колбэк читает поля формы СИНХРОННО в первой строке, поэтому
+// closeModal() вызывается ПОСЛЕ cb(), а не до него.
 function openModal(title, body, onOk) {
   modalCb = onOk;
   $('#modal-root').innerHTML = `<div class="scrim" data-action="modal-cancel"></div>
@@ -206,7 +208,8 @@ function bind() {
     else if (a === 'bulk-group') openModal('Сгруппировать выбранные', `
       <div class="fld"><label>Идентификатор группы</label><input id="bg-id" value="grp-${Date.now().toString(36)}"></div>
       <p style="color:var(--muted);font-size:12px">Позиции с одинаковым id считаются аналогами; в итогах учитывается минимум. Скидки не группируются.</p>`, () => {
-      const g = $('#bg-id').value.trim(); if (!g) return;
+      const g = $('#bg-id').value.trim();
+      if (!g) { toast('Укажите идентификатор группы', false, true); return false; }
       mutate((s) => { for (const p of s.positions) if (selected.has(p.id) && p.section !== 'discounts') p.group_id = g; }, 'Группировка');
       selected.clear(); toast('Выбранные позиции сгруппированы: ' + g);
     });
@@ -216,7 +219,7 @@ function bind() {
       <div class="row2"><div class="fld"><label>Кол-во</label><input id="np-qty" type="number" min="0" value="1"></div>
       <div class="fld"><label>Единица</label><input id="np-unit" value="шт"></div></div>`, () => {
       const name = $('#np-name').value.trim();
-      if (!name) { toast('Укажите название', false, true); return; }
+      if (!name) { toast('Укажите название', false, true); return false; }
       const id = uid();
       mutate((s) => s.positions.push({ id, section: $('#np-sec').value, name, qty: Math.max(0, parseFloat($('#np-qty').value) || 0), unit: $('#np-unit').value || 'шт', note: '', delivery: false, ord: s.positions.length, offers: {} }), 'Новая позиция');
       drawerId = id; drawerMode = 'row'; renderDrawer();
@@ -226,7 +229,7 @@ function bind() {
       <div class="row2"><div class="fld"><label>Цвет</label><input id="nc-color" type="color" value="#35d0ff"></div>
       <div class="fld"><label>Примечание</label><input id="nc-note" placeholder="сайт"></div></div>`, () => {
       const name = $('#nc-name').value.trim();
-      if (!name) { toast('Укажите название', false, true); return; }
+      if (!name) { toast('Укажите название', false, true); return false; }
       mutate((s) => s.contractors.push({ id: uid(), name, color: $('#nc-color').value, note: $('#nc-note').value, ord: s.contractors.length }), 'Новый контрагент');
     });
     else if (a === 'del-contractor') {
@@ -249,7 +252,8 @@ function bind() {
     });
     else if (a === 'bulk-clear') { selected.clear(); render(); }
     else if (a === 'save-view') openModal('Сохранить вид', `<div class="fld"><label>Название вида</label><input id="sv-name" placeholder="Например: только расхождения"></div>`, () => {
-      const name = $('#sv-name').value.trim(); if (!name) return;
+      const name = $('#sv-name').value.trim();
+      if (!name) { toast('Укажите название вида', false, true); return false; }
       views.push({ name, ...view }); persistViews(); render(); toast('Вид сохранён');
     });
     else if (a === 'apply-view') { const v = views[+t.dataset.i]; if (v) { view = { query: v.query, filter: v.filter, sort: v.sort }; $('#search').value = v.query; document.querySelector('[data-view-sort]').value = v.sort; render(); } }
@@ -267,6 +271,8 @@ function bind() {
             <div class="fld"><label>Цена</label><input type="number" min="0" id="ce-price-${esc(cid)}" value="${o.lastPrice}"></div>
             <div class="fld"><label>Ссылка</label><input id="ce-url-${esc(cid)}" value="${esc(o.url || '')}"></div>
           </div></div>`).join('')}`, async () => {
+        const name = $('#ce-name').value.trim() || p.name;
+        const art = $('#ce-art').value;
         const offers = {};
         for (const [cid, o] of Object.entries(p.offers || {})) {
           offers[cid] = {
@@ -277,7 +283,7 @@ function bind() {
         }
         const r = await fetch('/api/products/' + encodeURIComponent(p.id), {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: $('#ce-name').value.trim() || p.name, art: $('#ce-art').value, offers })
+          body: JSON.stringify({ name, art, offers })
         });
         if (r.ok) { toast('Карточка обновлена'); openCatalog(); }
         else toast('Каталог отклонил правку', false, true);
@@ -307,7 +313,7 @@ function bind() {
       });
     }
     else if (a === 'close-drawer') closeDrawer();
-    else if (a === 'modal-ok') { const cb = modalCb; closeModal(); if (cb) cb(); }
+    else if (a === 'modal-ok') { const cb = modalCb; modalCb = null; if (cb && cb() !== false) closeModal(); }
     else if (a === 'modal-cancel') closeModal();
   });
 
@@ -319,7 +325,8 @@ function bind() {
     else if (el.dataset.group) {
       const pid = el.dataset.group; let g = el.value;
       if (g === '__new') { openModal('Новая группа', `<div class="fld"><label>Идентификатор группы</label><input id="ng-id" placeholder="например: grp-bp-600w"></div>`, () => {
-        const id = $('#ng-id').value.trim(); if (!id) return;
+        const id = $('#ng-id').value.trim();
+        if (!id) { toast('Укажите идентификатор', false, true); return false; }
         mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (p) p.group_id = id; }, 'Группа');
       }); return; }
       mutate((s) => { const p = s.positions.find((x) => x.id === pid); if (!p) return; if (g) p.group_id = g; else delete p.group_id; }, 'Группа');

@@ -94,3 +94,14 @@ export function makeThreeContractorState() {
   add('p20', t('Клавиатура Oklick 180M черный', '4650012', 550, 'klaviatury', 180, 'oklick'));
   return s;
 }
+
+// Детерминированный отпечаток демо-набора: позволяет отличить «демо как данные»
+// от живых пользовательских данных (id/ord фиксированы, набор стабилен).
+export function isDemoState(state) {
+  if (!state || typeof state !== 'object') return false;
+  try {
+    return JSON.stringify(state) === JSON.stringify(makeDemoState());
+  } catch {
+    return false;
+  }
+}

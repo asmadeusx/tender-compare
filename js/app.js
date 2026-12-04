@@ -2,7 +2,7 @@
 // drawer, модалки, каталог (правка/удаление), импорт/экспорт/бэкап, drag, хоткеи, тур.
 import { StateManager, createEmptyState, validateState, uid } from './state.js';
 import { loadState, saveState, debounce } from './storage.js';
-import { makeDemoState } from './demo-data.js';
+import { makeDemoState, isDemoState } from './demo-data.js';
 import { totals, comparison, SECTIONS } from './calc.js';
 import { renderSide, renderCards, esc, sideStructureKey, updateSide, updateCards } from './contractors.js';
 import { renderTable, renderPartial } from './table.js';
@@ -235,6 +235,7 @@ function bindTourDirect() {
 
 // --- тур ---
 function runTour({ onDemo, restoreEmpty } = {}) {
+  if (tourActive) return;
   console.log('[svod] runTour:', { onDemo: !!onDemo, restoreEmpty: !!restoreEmpty });
   tourActive = true;
   const mustCleanup = !!(onDemo || restoreEmpty);
@@ -521,9 +522,12 @@ function bind() {
     if (!btn || !(btn.textContent || '').includes('Обучение')) return;
     if (typeof tourActive !== 'undefined' && tourActive) return;
     e.preventDefault();
-    e.stopImmediatePropagation(); // делегированная цепочка этот клик не увидит
+    e.stopImmediatePropagation();
     console.log('[svod] tour button clicked');
-    if ((mgr.getState().positions || []).length === 0) {
+    const st = mgr.getState();
+    const isEmpty = (st.positions || []).length === 0;
+    const isDemo = isDemoState(st);
+    if (isEmpty) {
       openModal(`<h2>🎓 Обучение на демо</h2><p class="m-text">Тендер пуст. Обучение идёт на демонстрационных данных — они подгрузятся временно и исчезнут после тура.</p><div class="m-actions"><button class="btn" data-action="modal-close">Отмена</button><button class="btn btn-primary" data-action="confirm-yes">Начать обучение</button></div>`, {
         type: 'confirm',
         onYes: () => {
@@ -532,7 +536,9 @@ function bind() {
         }
       });
     } else {
-      runTour({});
+      // демо-набор как состояние = тоже «подгружен обучением» → убрать после тура;
+      // живые пользовательские данные не трогаем ни при каком завершении
+      runTour({ restoreEmpty: isDemo });
     }
   });
 })();

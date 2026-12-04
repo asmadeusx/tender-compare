@@ -56,7 +56,7 @@ export function tourSteps() {
       title: 'Строка позиции',
       description: 'Название, количество и единица измерения редактируются прямо в строке. Перетаскивание за grip меняет порядок; Ctrl+Z откатывает любое изменение.',
       side: 'bottom', align: 'start' } },
-    { element: '.grid tr.row:first-of-type td:nth-child(2)', fallbacks: ['.grid tr.row td:nth-child(2)', '.grid tr.row:first-of-type'], popover: {
+        { element: '.grid tr.row:first-of-type td:nth-child(2)', fallbacks: ['.grid tr.row td:nth-child(2)', '.grid tr.row:first-of-type'], popover: {
       title: 'Предложения поставщиков',
       description: 'Подсвечена ячейка первого поставщика: название товара, артикул, ссылка на магазин и цена. Минимальная цена подсвечивается зелёным; нулевая цена у активной позиции — красная рамка «цена не указана».',
       side: 'left', align: 'start' } },

@@ -11,7 +11,7 @@ if (Test-Path ".\releases\${projectName}-${version}.zip") { Remove-Item ".\relea
 if (Test-Path ".\releases\${projectName}-${version}.7z") { Remove-Item ".\releases\${projectName}-${version}.7z" }
 
 # Исключения
-$exclude = @('.git', 'node_modules', 'backups', 'db\tender.sqlite', 'tools', 'tests', 'roadmap.md', '.DS_Store', 'Thumbs.db', 'build-release.ps1')
+$exclude = @('.git', 'node_modules', 'backups', 'db\tender.sqlite', 'tools', 'tests', 'roadmap.md', '.DS_Store', 'Thumbs.db', 'build-release.ps1', 'releases')
 
 # Создание структуры
 New-Item -ItemType Directory -Force -Path $sourceFolder | Out-Null
@@ -28,6 +28,7 @@ Get-ChildItem -Path . -Recurse | Where-Object {
     if ($_.PSIsContainer -and $_.Name -eq '.git') { $skip = $true }
     if ($_.PSIsContainer -and $_.Name -eq 'tools') { $skip = $true }
     if ($_.PSIsContainer -and $_.Name -eq 'tests') { $skip = $true }
+    if ($_.PSIsContainer -and $_.Name -eq 'releases') { $skip = $true }
     -not $skip
 } | ForEach-Object {
     $relativePath = $_.FullName.Substring((Get-Location).Path.Length + 1)
@@ -43,18 +44,20 @@ Get-ChildItem -Path . -Recurse | Where-Object {
 
 Write-Host "OK: Исходники скопированы в $sourceFolder"
 
-# Сборка ZIP
 # Создаём папку releases, если её нет
 if (!(Test-Path ".\releases")) { New-Item -ItemType Directory -Force -Path ".\releases" | Out-Null }
 
+# Сборка ZIP
 Compress-Archive -Path $sourceFolder -DestinationPath ".\releases\${projectName}-${version}.zip" -Force
-Write-Host "✓ ZIP создан: .\releases\${projectName}-${version}.zip"
+Write-Host "OK: ZIP создан: .\releases\${projectName}-${version}.zip"
 
 # Сборка 7Z (если установлен 7-Zip)
 $sevenZip = "C:\Program Files\7-Zip\7z.exe"
 if (Test-Path $sevenZip) {
     & $sevenZip a -t7z ".\releases\${projectName}-${version}.7z" "$sourceFolder\*" -mx=9 | Out-Null
-    Write-Host "✓ 7Z создан: .\releases\${projectName}-${version}.7z"
+    Write-Host "OK: 7Z создан: .\releases\${projectName}-${version}.7z"
+} else {
+    Write-Warning "7-Zip не найден. Установите 7-Zip или используйте только ZIP."
 }
 
 # Очистка временной папки

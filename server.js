@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
 import { createBackup, listBackups, rotateBackups, DEFAULT_DIR } from './scripts/backup.mjs';
 import { validateState, createEmptyState } from './js/state.js';
@@ -340,13 +342,7 @@ export function createApp(db) {
         db.prepare('DELETE FROM products WHERE id = ?').run(id);
         return sendJson(res, 200, { ok: true, id });
       }
-      if (p.match(/^\/api\/products\/[^/]+$/) && req.method === 'DELETE') {
-        const id = p.split('/').pop();
-        const ex = db.prepare('SELECT id FROM products WHERE id = ?').get(id);
-        if (!ex) return sendJson(res, 404, { error: 'product not found' });
-        db.prepare('DELETE FROM products WHERE id = ?').run(id);
-        return sendJson(res, 200, { ok: true, id });
-      }
+
       // === Группы аналогов ===
       if (p === '/api/groups' && req.method === 'GET') {
         const { state } = getState(db);
@@ -387,7 +383,7 @@ export function createApp(db) {
       if (p === '/api/export/sqlite' && req.method === 'GET') {
         const tmpFile = join(tmpdir(), `svod-export-${randomUUID()}.sqlite`);
         try {
-          db.prepare('VACUUM INTO ?').run(tmpFile); // консистентный снимок даже при активной WAL
+          db.prepare('VACUUM INTO ?').run(tmpFile);
           const buf = await readFile(tmpFile);
           res.writeHead(200, {
             'Content-Type': 'application/x-sqlite3',
@@ -441,7 +437,6 @@ export function createApp(db) {
         }
       }
 
-      // === Прочие эндпоинты ===
       // === Серверные бэкапы: снимок в backups/ + список для UI ===
       if (p === '/api/backup' && req.method === 'POST') {
         const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
@@ -462,6 +457,8 @@ export function createApp(db) {
         });
         return sendJson(res, 200, { ok: true, backups });
       }
+
+      // === Прочие эндпоинты ===
       if (p === '/api/health' && req.method === 'GET') {
         const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
         return sendJson(res, 200, { ok: true, schema_version: v ? Number(v.value) : null });

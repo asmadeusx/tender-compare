@@ -401,75 +401,81 @@ function bind() {
       });
     }
     else if (a === 'reset') {
-      const state = mgr.getState();
-      if (!state || !state.contractors?.length) {
-        openModal('Сброс данных',
-          `<p class="m-text">Нет данных для сброса.</p>`,
-          () => { });
-      } else {
-        openModal('🔄 Сброс данных',
-          `<p class="m-text">Выберите, что нужно очистить. Это действие <strong>необратимо</strong>.</p>
+  const state = mgr.getState();
+  if (!state || !state.contractors?.length) {
+    openModal('Сброс данных',
+      `<p class="m-text">Нет данных для сброса.</p>`,
+      () => false);
+  } else {
+    openModal('🔄 Сброс данных',
+      `<p class="m-text">Выберите, что нужно очистить. Это действие <strong>необратимо</strong>.</p>
        <label class="reset-option"><input type="checkbox" id="reset-state" checked><span>Очистить текущие данные тендера (позиции, контрагенты, виды)</span></label>
        <label class="reset-option"><input type="checkbox" id="reset-catalog"><span>Очистить каталог товаров</span></label>
        <label class="reset-option"><input type="checkbox" id="reset-factory"><span>Заводской сброс (всё выше + сброс флагов → при следующем запуске откроется обучение)</span></label>
        <label class="reset-option"><input type="checkbox" id="reset-backup" checked><span>Сделать бэкап перед сбросом</span></label>`,
-          () => {
-            const state = document.getElementById('reset-state')?.checked || false;
-            const catalog = document.getElementById('reset-catalog')?.checked || false;
-            const factory = document.getElementById('reset-factory')?.checked || false;
-            const backup = document.getElementById('reset-backup')?.checked || false;
-            const summary = [];
-            if (state) summary.push('данные тендера');
-            if (catalog) summary.push('каталог товаров');
-            if (factory) summary.push('флаги (заводской сброс)');
-            openModal('⚠️ Подтверждение сброса',
-              `<p class="m-text">Будут удалены: <strong>${summary.join(', ') || 'ничего'}</strong>.</p>
-           <p class="m-text">Это действие <strong>необратимо</strong>.</p>`,
-              async () => {
-                try {
-                  if (backup) {
-                    toast('Создаю бэкап…');
-                    const br = await fetch('/api/backup', { method: 'POST' });
-                    const bj = await br.json();
-                    if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
-                    toast(`Бэкап создан: ${bj.file}`);
-                  }
-                  const r = await fetch('/api/reset', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ state, catalog, factory })
-                  });
-                  const j = await r.json();
-                  if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
-                  if (factory) { localStorage.removeItem('svod-tour-done'); localStorage.removeItem('svod-tour-active'); }
-                  toast('Сброс выполнен');
-                  setTimeout(() => location.reload(), 800);
-                } catch (err) {
-                  toast(`Ошибка сброса: ${err.message}`);
-                }
-              });
-          });
-        // Мастер-логика: "Заводской сброс" включает первые две
+      () => {
+        const state = document.getElementById('reset-state')?.checked || false;
+        const catalog = document.getElementById('reset-catalog')?.checked || false;
+        const factory = document.getElementById('reset-factory')?.checked || false;
+        const backup = document.getElementById('reset-backup')?.checked || false;
+        const summary = [];
+        if (state) summary.push('данные тендера');
+        if (catalog) summary.push('каталог товаров');
+        if (factory) summary.push('флаги (заводской сброс)');
+        // Возвращаем false, чтобы первая модалка не закрылась автоматически
+        // Вручную закрываем и открываем вторую
+        closeModal();
         setTimeout(() => {
-          const factoryCb = document.getElementById('reset-factory');
-          const stateCb = document.getElementById('reset-state');
-          const catalogCb = document.getElementById('reset-catalog');
-          if (factoryCb) {
-            factoryCb.addEventListener('change', () => {
-              if (factoryCb.checked) {
-                stateCb.checked = true;
-                catalogCb.checked = true;
-                stateCb.disabled = true;
-                catalogCb.disabled = true;
-              } else {
-                stateCb.disabled = false;
-                catalogCb.disabled = false;
+          openModal('⚠️ Подтверждение сброса',
+            `<p class="m-text">Будут удалены: <strong>${summary.join(', ') || 'ничего'}</strong>.</p>
+             <p class="m-text">Это действие <strong>необратимо</strong>.</p>`,
+            async () => {
+              try {
+                if (backup) {
+                  toast('Создаю бэкап…');
+                  const br = await fetch('/api/backup', { method: 'POST' });
+                  const bj = await br.json();
+                  if (!br.ok || !bj.ok) throw new Error(bj.error || 'backup failed');
+                  toast(`Бэкап создан: ${bj.file}`);
+                }
+                const r = await fetch('/api/reset', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ state, catalog, factory })
+                });
+                const j = await r.json();
+                if (!r.ok || !j.ok) throw new Error(j.error || 'reset failed');
+                if (factory) { localStorage.removeItem('svod-tour-done'); localStorage.removeItem('svod-tour-active'); }
+                toast('Сброс выполнен');
+                setTimeout(() => location.reload(), 800);
+              } catch (err) {
+                toast(`Ошибка сброса: ${err.message}`);
               }
             });
+        }, 100);
+        return false;
+      });
+    // Мастер-логика: "Заводской сброс" включает первые две
+    setTimeout(() => {
+      const factoryCb = document.getElementById('reset-factory');
+      const stateCb = document.getElementById('reset-state');
+      const catalogCb = document.getElementById('reset-catalog');
+      if (factoryCb) {
+        factoryCb.addEventListener('change', () => {
+          if (factoryCb.checked) {
+            stateCb.checked = true;
+            catalogCb.checked = true;
+            stateCb.disabled = true;
+            catalogCb.disabled = true;
+          } else {
+            stateCb.disabled = false;
+            catalogCb.disabled = false;
           }
-        }, 50);
+        });
       }
-    }
+    }, 50);
+  }
+}
     else if (a === 'backup') download('/api/export/sqlite', `tender-${stamp()}.sqlite`);
     else if (a === 'export-json') download('/api/export/json', `tender-${stamp()}.json`);
     else if (a === 'import') $('#file-in').click();

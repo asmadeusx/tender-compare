@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { groupCalc } from './js/calc.js';
+import { tmpdir } from 'node:os';
+import { validateState } from './js/state.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const HOST = process.env.SVOD_HOST || '127.0.0.1';
@@ -96,6 +98,75 @@ export function setState(db, state) {
                                              updated_at = datetime('now')`)
     .run(JSON.stringify(state));
   return getState(db);
+}
+
+export function exportEnvelope(db) {
+  const { state, updated_at } = getState(db);
+  const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+  const products = db.prepare('SELECT id, name, art FROM products ORDER BY id').all().map((pr) => {
+    const offers = db.prepare(`SELECT contractor_id, name, art, url, last_price, last_seen
+                               FROM product_offers WHERE product_id = ?`).all(pr.id);
+    return {
+      ...pr,
+      offers: Object.fromEntries(offers.map((o) => [o.contractor_id, {
+        name: o.name, art: o.art, url: o.url, lastPrice: o.last_price, lastSeen: o.last_seen
+      }]))
+    };
+  });
+  return {
+    format: 'svod-tender-compare',
+    version: 1,
+    schema_version: v ? Number(v.value) : null,
+    exported_at: new Date().toISOString(),
+    state,
+    state_updated_at: updated_at,
+    products
+  };
+}
+
+export function applyImport(db, env) {
+  const bad = (msg) => { const e = new Error(msg); e.code = 400; throw e; };
+  if (!env || typeof env !== 'object' || env.format !== 'svod-tender-compare' || env.version !== 1) bad('unknown format');
+  if (env.state !== null && env.state !== undefined && !validateState(env.state)) bad('invalid state');
+  const products = Array.isArray(env.products) ? env.products : [];
+  return db.transaction(() => {
+    if (env.state) setState(db, env.state);
+    db.prepare('DELETE FROM product_offers').run();
+    db.prepare('DELETE FROM products').run();
+    for (const pr of products) {
+      if (!pr || !pr.id || !pr.name) bad('invalid product');
+      db.prepare('INSERT INTO products(id, name, art, name_lower, art_lower) VALUES (?,?,?,?,?)')
+        .run(pr.id, pr.name, pr.art || '', pr.name.toLowerCase(), (pr.art || '').toLowerCase());
+      for (const [cid, o] of Object.entries(pr.offers || {})) {
+        db.prepare(`INSERT INTO product_offers(product_id, contractor_id, name, art, url, last_price)
+                    VALUES (?,?,?,?,?,?)`)
+          .run(pr.id, cid, o.name || '', o.art || '', o.url || '', o.lastPrice || 0);
+      }
+    }
+    return {
+      contractors: env.state?.contractors?.length || 0,
+      positions: env.state?.positions?.length || 0,
+      products: products.length
+    };
+  })();
+}
+
+function readBodyBuffer(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (ch) => {
+      size += ch.length;
+      if (size > BODY_LIMIT) {
+        reject(Object.assign(new Error('payload too large'), { code: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(ch);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
 }
 
 function sendJson(res, code, payload) {
@@ -293,6 +364,68 @@ export function createApp(db) {
     if (gid) pos.group_id = gid.trim(); else delete pos.group_id;
     setState(db, state);
     return sendJson(res, 200, { id, group_id: pos.group_id ?? null });
+  }
+
+  // === Импорт/экспорт ===
+  if (p === '/api/export/json' && req.method === 'GET') {
+    return sendJson(res, 200, exportEnvelope(db));
+  }
+
+  if (p === '/api/export/sqlite' && req.method === 'GET') {
+    const tmpFile = join(tmpdir(), `svod-export-${randomUUID()}.sqlite`);
+    try {
+      db.prepare('VACUUM INTO ?').run(tmpFile); // консистентный снимок даже при активной WAL
+      const buf = await readFile(tmpFile);
+      res.writeHead(200, {
+        'Content-Type': 'application/x-sqlite3',
+        'Content-Disposition': 'attachment; filename="tender-compare.sqlite"',
+        'Content-Length': buf.length
+      });
+      return res.end(buf);
+    } finally {
+      rmSync(tmpFile, { force: true });
+    }
+  }
+
+  if (p === '/api/import/json' && req.method === 'POST') {
+    const raw = await readBody(req);
+    let env;
+    try { env = JSON.parse(raw); } catch { return sendJson(res, 400, { error: 'invalid json' }); }
+    try {
+      return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
+    } catch (e) {
+      return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+    }
+  }
+
+  if (p === '/api/import/sqlite' && req.method === 'POST') {
+    const buf = await readBodyBuffer(req);
+    const tmpFile = join(tmpdir(), `svod-import-${randomUUID()}.sqlite`);
+    let src = null;
+    try {
+      writeFileSync(tmpFile, buf);
+      src = new Database(tmpFile, { readonly: true });
+      if (src.pragma('integrity_check', { simple: true }) !== 'ok') {
+        return sendJson(res, 400, { error: 'corrupt sqlite file' });
+      }
+      const v = src.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+      const cur = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+      if (!v || Number(v.value) > Number(cur.value)) {
+        return sendJson(res, 400, { error: 'missing or newer schema' });
+      }
+      const env = exportEnvelope(src);
+      src.close(); src = null;
+      try {
+        return sendJson(res, 200, { ok: true, imported: applyImport(db, env) });
+      } catch (e) {
+        return sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+      }
+    } catch (e) {
+      return sendJson(res, 400, { error: 'not a valid sqlite database' });
+    } finally {
+      try { src?.close(); } catch {}
+      rmSync(tmpFile, { force: true });
+    }
   }
 
       // === Прочие эндпоинты ===

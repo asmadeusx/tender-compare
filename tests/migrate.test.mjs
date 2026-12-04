@@ -6,10 +6,10 @@ import { openDb, runMigrations } from '../server.js';
 
 const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8');
 
-test('openDb: свежая база сразу версии 4, каталог на месте', () => {
+test('openDb: свежая база сразу версии 5, каталог на месте', () => {
   const db = openDb(':memory:');
   const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
-  assert.equal(Number(v.value), 4);
+  assert.equal(Number(v.value), 5);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
   assert.ok(tables.includes('products'));
   assert.ok(tables.includes('product_offers'));
@@ -24,7 +24,7 @@ test('миграция 002 сохраняет данные v1', () => {
   db.prepare("INSERT INTO contractors(id, name) VALUES ('c1', 'DNS')").run();
   db.prepare("INSERT INTO positions(id, section, name) VALUES ('p1', 'components', 'Корпус')").run();
   const v = runMigrations(db);
-  assert.equal(v, 4);
+  assert.equal(v, 5);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM positions').get().c, 1);
   assert.equal(db.prepare("SELECT group_id FROM positions WHERE id = 'p1'").get().group_id, null);
   db.close();
@@ -33,7 +33,7 @@ test('миграция 002 сохраняет данные v1', () => {
 test('миграции идемпотентны: повторный прогон не падает', () => {
   const db = openDb(':memory:');
   const v = runMigrations(db); // второй проход по уже мигрированной базе
-  assert.equal(v, 4);
+  assert.equal(v, 5);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM products').get().c, 0);
   db.close();
 });

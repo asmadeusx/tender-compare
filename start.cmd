@@ -1,60 +1,63 @@
 @echo off
 chcp 65001 >nul
 title Свод тендеров
+cd /d "%~dp0"
 
 echo ╔══════════════════════════════════════════════╗
 echo ║         Свод тендеров — запуск               ║
 echo ╚══════════════════════════════════════════════╝
 echo.
 
-:: Проверка Node.js
-where node >nul 2>nul
-if %errorlevel% neq 0 (
-    echo [ошибка] Node.js не найден в PATH.
-    echo Установите Node.js 22+ с https://nodejs.org
-    echo.
-    pause
-    exit /b 1
+:: 0) чистим висящие с прошлого раза серверы этого проекта (не другие node!)
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'tender-compare' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" 2>nul
+
+:: 1) ищем правильный Node: сначала через fnm, потом по каталогу fnm
+set "NODE="
+set "FNM="
+for /f "delims=" %%i in ('where fnm 2^>nul') do set "FNM=%%i"
+if defined FNM (
+  for /f "delims=" %%v in ('fnm exec --using=default node -p "process.execPath" 2^>nul') do set "NODE=%%v"
+)
+if not defined NODE (
+  for /f "delims=" %%d in ('dir /b /o:n "%LOCALAPPDATA%\fnm\node-versions\v2*" 2^>nul') do set "NODEDIR=%%d"
+  if defined NODEDIR set "NODE=%LOCALAPPDATA%\fnm\node-versions\%NODEDIR%\installation\node.exe"
 )
 
-:: Версия Node
-for /f "tokens=*" %%v in ('node --version') do set NODE_VER=%%v
-echo [ok] Node.js %NODE_VER%
+if not exist "%NODE%" (
+  echo [ошибка] Не найден Node.js 20+.
+  echo Установите fnm и выполните в PowerShell: fnm install 22 ^&^& fnm default 22
+  echo.
+  pause
+  exit /b 1
+)
 
-:: Проверка зависимостей
+for /f "delims=" %%v in ('"%NODE%" --version') do echo [ok] Node.js %%v
+
 if not exist "node_modules" (
-    echo [установка] node_modules...
-    call npm install
-    if %errorlevel% neq 0 (
-        echo [ошибка] npm install завершился с ошибкой
-        pause
-        exit /b 1
-    )
+  echo [ошибка] Нет node_modules — выполните в PowerShell: npm install
+  pause
+  exit /b 1
 )
 
-:: Запуск сервера в фоне, браузер откроется после готовности
 echo [старт] сервер на http://127.0.0.1:8787
-echo [подсказка] закройте это окно, чтобы остановить сервер
-echo.
+start "" /b "%NODE%" server.js
 
-:: Ждём, пока сервер откроет порт, затем открываем браузер
-start "" /b cmd /c "node server.js"
-timeout /t 2 /nobreak >nul
-
-:: Проверяем, что сервер откликнулся
-for /l %%i in (1,1,10) do (
-    curl -s -o nul http://127.0.0.1:8787/api/health && goto :ready
-    timeout /t 1 /nobreak >nul
-)
-echo [предупреждение] сервер не ответил за 10 секунд, но продолжаем...
+:: ждём готовности порта (до 15 с), потом открываем браузер
+set /a tries=0
+:wait
+timeout /t 1 /nobreak >nul
+curl -s -o nul http://127.0.0.1:8787/api/health && goto ready
+set /a tries+=1
+if %tries% lss 15 goto wait
+echo [предупреждение] сервер не ответил за 15 с — открываю браузер всё равно
 
 :ready
-echo [браузер] открываем http://127.0.0.1:8787
 start http://127.0.0.1:8787
 echo.
 echo [готово] приложение запущено. Окно можно свернуть.
-echo Нажмите Ctrl+C для остановки сервера.
+echo Нажмите любую клавишу здесь, чтобы остановить сервер.
 echo.
+pause >nul
 
-:: Держим окно открытым, чтобы сервер работал
-pause
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'tender-compare' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" 2>nul
+exit /b 0

@@ -219,25 +219,22 @@ function runTour({ onDemo }) {
   tourActive = true;
   tourOnDemo = onDemo;
   tourWasEmpty = (mgr.getState().positions || []).length === 0;
-  startTour(() => {
+  // Сюда приходит ЛЮБОЕ завершение: последний шаг, крестик, Esc, «Прервать обучение».
+  startTour(({ finished }) => {
     if (!tourActive) return;
     tourActive = false;
     localStorage.setItem(LS_TOUR, '1');
-    if (tourOnDemo) {
-      // первый запуск: демо превращаем в чистый лист
+    if (tourOnDemo || tourWasEmpty) {
+      // демо подгружалось обучением — убираем его независимо от способа завершения
       const empty = createEmptyState();
-      mgr.setState(empty, 'Завершение обучения');
-      saveState(empty);
-      toast('Обучение завершено. Начните с чистого листа — или кнопка «📦 Демо» ещё раз.');
-    } else if (tourWasEmpty) {
-      // перезапуск с кнопки на пустом: мы подгружали демо — возвращаем пустоту
-      const empty = createEmptyState();
-      mgr.setState(empty, 'Возврат к вашему состоянию');
+      mgr.setState(empty, finished ? 'Завершение обучения' : 'Прерывание обучения');
       saveState(empty);
     }
+    toast(finished
+      ? 'Обучение завершено. Начните с чистого листа — или кнопка «📦 Демо» ещё раз.'
+      : 'Обучение прервано. Вернуться к нему можно кнопкой «🎓 Обучение».');
   });
 }
-
 function loadDemo() {
   const demo = makeDemoState();
   mgr.setState(demo, 'Загрузка демо');

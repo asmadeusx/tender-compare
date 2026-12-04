@@ -1,10 +1,11 @@
 // Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
-// Фабрика driver.js берётся из любого известного shape глобала (IIFE кладёт её
-// в window.driver.js / .jsDriver / .driver / вложенный namespace), а если глобал
-// не распознан — динамическим импортом ESM-сборки vendor/driver/driver.module.js.
-// Каждый шаг несёт element + fallbacks: подсветка всегда целится в ВИДИМЫЙ узел.
-// Любое закрытие (последний шаг, крестик, «Прервать обучение», Esc) funnel'ится
-// в destroy() → onDestroyed → onDone({ finished }) ровно один раз.
+// Фабрика driver.js берётся из любого известного shape глобала (window.driver.js /
+// .jsDriver / .driver / вложенный namespace), иначе — динамическим импортом
+// ESM-сборки vendor/driver/driver.module.js.
+// ВАЖНО: vendored-сборка не гарантирует хуки закрытия (крестик/Esc) и onPopoverRender,
+// поэтому кнопка «Прервать обучение», перехват крестика/Esc и детект окончания тура
+// сделаны внешним наблюдателем за DOM popover'а (poll 150ms), без хуков driver.js.
+// Любое завершение вызывает onDone({ finished }) ровно один раз.
 // Модуль Node-safe: window/document/import трогаются только внутри вызовов.
 
 function pickFactory(ns) {
@@ -115,24 +116,76 @@ function resolveVisibleSteps() {
   });
 }
 
-// onDone({ finished }) вызывается ровно один раз при ЛЮБОМ завершении тура.
-// finished = true, если тур дошёл до последнего шага (кнопка «Завершить»).
+// onDone({ finished }) — ровно один раз при ЛЮБОМ завершении:
+// «Завершить» на последнем шаге, крестик, Esc, «Прервать обучение».
+// finished = true только если тур дошёл до последнего шага и не прерывался.
 export function startTour(onDone) {
   const win = typeof window !== 'undefined' ? window : null;
   let instance = null;
+  let timer = null;
+  let onKey = null;
   let done = false;
+  let aborted = false;
+  let lastSeen = -1;
+  let missingStreak = 0;
   let stepCount = 0;
-  const handle = {
-    destroy() { if (instance) instance.destroy(); },
-    get instance() { return instance; }
-  };
+
+  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+
   const finish = () => {
     if (done) return;
     done = true;
-    let finished = false;
-    try { finished = (instance.getActiveIndex?.() ?? -1) === stepCount - 1; } catch {}
+    stop();
+    if (onKey) { document.removeEventListener('keydown', onKey, true); onKey = null; }
+    // страховка: если driver скрыл popover, но оставил оверлей — гасим сами
+    try {
+      if (document.querySelector('.driver-popover, .driver-overlay')) instance?.destroy();
+    } catch {}
+    const finished = !aborted && lastSeen === stepCount - 1;
     if (typeof onDone === 'function') onDone({ finished });
   };
+
+  const doAbort = () => {
+    aborted = true;
+    try { instance?.destroy(); } catch {}
+    finish();
+  };
+
+  // Наблюдатель: инжект кнопки, перехват крестика, детект исчезновения popover.
+  const poll = () => {
+    if (done) { stop(); return; }
+    const pop = document.querySelector('.driver-popover');
+    if (pop) {
+      missingStreak = 0;
+      const pt = pop.querySelector('.driver-popover-progress-text');
+      const m = pt && pt.textContent ? pt.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
+      if (m) lastSeen = Math.max(lastSeen, Number(m[1]) - 1);
+      if (!pop.querySelector('[data-tour-abort]')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'driver-popover-navigation-btn';
+        btn.dataset.tourAbort = '1';
+        btn.textContent = 'Прервать обучение';
+        btn.addEventListener('click', (e) => { e.stopPropagation(); doAbort(); });
+        const nav = pop.querySelector('.driver-popover-navigation-buttons');
+        if (nav) nav.prepend(btn); else pop.append(btn);
+      }
+      const close = pop.querySelector('.driver-popover-close-btn');
+      if (close && !close.dataset.tourHook) {
+        close.dataset.tourHook = '1';
+        close.addEventListener('click', () => { aborted = true; }, true);
+      }
+    } else {
+      missingStreak += 1;
+      if (missingStreak >= 3) finish(); // popover исчез без хуков (крестик/Esc в этой сборке)
+    }
+  };
+
+  const handle = {
+    destroy() { aborted = true; try { instance?.destroy(); } catch {} finish(); },
+    get instance() { return instance; }
+  };
+
   const boot = (factory) => {
     if (done) return;
     if (typeof factory !== 'function') {
@@ -141,6 +194,8 @@ export function startTour(onDone) {
     }
     const steps = resolveVisibleSteps();
     stepCount = steps.length;
+    onKey = (e) => { if (e.key === 'Escape' && !done) aborted = true; };
+    document.addEventListener('keydown', onKey, true);
     instance = factory({
       showProgress: true,
       progressText: '{{current}} / {{total}}',
@@ -156,28 +211,13 @@ export function startTour(onDone) {
       prevBtnText: 'Назад',
       doneBtnText: 'Завершить',
       steps,
-      onPopoverRender: (popover) => {
-        if (!popover) return;
-        // Кнопка «Прервать обучение» — тот же эффект, что крестик и Esc.
-        if (!popover.querySelector('[data-tour-abort]')) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'driver-popover-navigation-btn';
-          btn.dataset.tourAbort = '1';
-          btn.textContent = 'Прервать обучение';
-          btn.addEventListener('click', (e) => { e.stopPropagation(); if (instance) instance.destroy(); });
-          const nav = popover.querySelector('.driver-popover-navigation-buttons');
-          if (nav) nav.prepend(btn); else popover.append(btn);
-        }
-        // Нативный крестик некоторых сборок лишь прячет popover без destroy —
-        // форсируем destroy, чтобы onDone сработал всегда.
-        popover.querySelector('.driver-popover-close-btn')
-          ?.addEventListener('click', () => { if (instance) instance.destroy(); });
-      },
       onDestroyed: finish
     });
+    timer = setInterval(poll, 150);
+    poll();
     instance.drive();
   };
+
   const direct = resolveDriverFactory(win);
   if (direct) { boot(direct); return handle; }
   loadDriverModule()

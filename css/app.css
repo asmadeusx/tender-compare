@@ -203,3 +203,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .driver-popover-navigation-buttons button:hover { background: var(--overlay); }
 .driver-popover-close-btn { color: var(--muted); }
 .driver-popover-close-btn:hover { color: var(--ink); }
+
+.driver-popover-navigation-buttons button[data-tour-abort] {
+  margin-right: auto;
+  color: var(--red, #ff5063);
+  border-color: color-mix(in srgb, var(--red, #ff5063) 45%, transparent);
+}
+.driver-popover-navigation-buttons button[data-tour-abort]:hover {
+  background: color-mix(in srgb, var(--red, #ff5063) 16%, transparent);
+}

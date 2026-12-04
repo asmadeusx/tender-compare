@@ -53,7 +53,11 @@ function render() {
   $('#btn-undo').disabled = !mgr.canUndo();
   $('#btn-redo').disabled = !mgr.canRedo();
   document.querySelectorAll('#chips .chip').forEach((ch) => ch.classList.toggle('on', ch.dataset.filter === view.filter));
-  if (drawerMode === 'row' && drawerId) renderDrawer();
+  
+  // Не пересоздаём drawer, если в нём активный элемент (пользователь редактирует).
+  // Drawer обновится, когда фокус уйдёт (например, клик вне drawer или закрытие).
+  const drawerHasFocus = drawerMode === 'row' && drawerId && document.activeElement?.closest('.drawer');
+  if (drawerMode === 'row' && drawerId && !drawerHasFocus) renderDrawer();
 }
 
 function toast(msg, withUndo = false, warn = false) {

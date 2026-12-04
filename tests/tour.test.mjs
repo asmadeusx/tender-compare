@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resolveInitialState, tourSteps } from '../js/tour.js';
 
 test('resolveInitialState: сохранённое состояние важнее всего', () => {
-  assert.equal(resolveInitialState({ saved: { contractors: [], positions: [] }, tourDone: false }), { contractors: [], positions: [] });
+  assert.deepEqual(resolveInitialState({ saved: { contractors: [], positions: [] }, tourDone: false }), { contractors: [], positions: [] });
 });
 
 test('resolveInitialState: первый запуск без сохранения → демо', () => {

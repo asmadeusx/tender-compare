@@ -25,6 +25,16 @@ test('tourSteps: 14 шагов, у каждого element и popover.title', () 
   }
 });
 
+test('tourSteps: шаги ячеек/чекбокса/строки имеют fallback-селекторы видимых узлов', () => {
+  const steps = tourSteps();
+  for (const i of [5, 6, 8, 10]) {
+    assert.ok(Array.isArray(steps[i].fallbacks) && steps[i].fallbacks.length > 0,
+      `шаг ${i + 1} обязан иметь fallbacks`);
+    assert.ok(!steps[i].element.includes('bulk-bar'), 'скрытая панель не цель подсветки');
+    assert.ok(!steps[i].element.includes('drawer-root'), 'закрытый drawer не цель подсветки');
+  }
+});
+
 test('resolveDriverFactory: IIFE-сборка driver.js кладёт фабрику в window.driver.js', () => {
   const fn = () => ({});
   assert.equal(resolveDriverFactory({ driver: { js: fn } }), fn);

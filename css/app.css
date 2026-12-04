@@ -1,0 +1,61 @@
+/* Токены и базовый layout. Тёмная палитра — под длительную работу с таблицей. */
+:root {
+  --bg: #101418;
+  --panel: #171c22;
+  --panel-2: #1d242b;
+  --line: #2a323b;
+  --ink: #e8edf2;
+  --muted: #93a1ad;
+  --accent: #4d8dff;
+  --good: #3bdf8b;
+  --warn: #ffb224;
+  --bad: #ff5d5d;
+  --radius: 8px;
+  --gap: 12px;
+  --font: system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 var(--font);
+  display: grid;
+  grid-template:
+    "top top" 56px
+    "side main" 1fr
+    "foot foot" 32px
+    / 280px 1fr;
+}
+
+.top {
+  grid-area: top;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 var(--gap);
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.top h1 { margin: 0; font-size: 16px; font-weight: 600; }
+.side {
+  grid-area: side;
+  background: var(--panel); border-right: 1px solid var(--line);
+  padding: var(--gap); overflow-y: auto;
+}
+.main { grid-area: main; overflow: auto; padding: var(--gap); }
+.foot {
+  grid-area: foot;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 var(--gap);
+  background: var(--panel); border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12px;
+}
+.hotkeys { font-family: var(--mono); }
+
+button {
+  font: inherit; color: inherit;
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 6px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }

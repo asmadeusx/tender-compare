@@ -190,7 +190,8 @@ function bind() {
     const t = e.target.closest('[data-action]');
     if (!t) {
       const row = e.target.closest('tr.row');
-      if (row && !e.target.closest('input,button,select')) { drawerId = row.dataset.id; drawerMode = 'row'; renderDrawer(); }
+      // grip не открывает drawer: он только для перетаскивания
+      if (row && !e.target.closest('input,button,select,.grip-dots')) { drawerId = row.dataset.id; drawerMode = 'row'; renderDrawer(); }
       return;
     }
     const a = t.dataset.action;
@@ -336,11 +337,33 @@ function bind() {
 
   document.addEventListener('input', (e) => { if (e.target.hasAttribute('data-view-query')) { view.query = e.target.value; render(); } });
 
-  document.addEventListener('dragstart', (e) => { const r = e.target.closest('tr.row'); if (!r || !r.dataset.id) return; dragId = r.dataset.id; r.classList.add('dragging'); e.dataTransfer.setData('text/plain', dragId); });
-  document.addEventListener('dragover', (e) => { const r = e.target.closest('tr.row'); if (!r || !dragId || !r.dataset.id) return; e.preventDefault(); r.classList.add('over'); });
-  document.addEventListener('dragleave', (e) => { const r = e.target.closest('tr.row'); if (r) r.classList.remove('over'); });
+  // Drag: старт ТОЛЬКО с grip-точек; drop-цель — строка таблицы.
+  document.addEventListener('dragstart', (e) => {
+    const g = e.target.closest('.grip-dots');
+    if (!g) return;
+    const row = g.closest('tr.row');
+    if (!row) return;
+    dragId = row.dataset.id;
+    row.classList.add('dragging');
+    e.dataTransfer.setData('text/plain', dragId);
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setDragImage(row, 12, 12); } catch {}
+  });
+  document.addEventListener('dragover', (e) => {
+    const r = e.target.closest('tr.row');
+    if (!r || !dragId || !r.dataset.id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    r.classList.add('over');
+  });
+  document.addEventListener('dragleave', (e) => {
+    const r = e.target.closest('tr.row');
+    if (r) r.classList.remove('over');
+  });
   document.addEventListener('drop', (e) => {
-    const r = e.target.closest('tr.row'); if (!r || !dragId || !r.dataset.id) return; e.preventDefault();
+    const r = e.target.closest('tr.row');
+    if (!r || !dragId || !r.dataset.id) return;
+    e.preventDefault();
     const targetId = r.dataset.id;
     mutate((s) => {
       const src = s.positions.find((x) => x.id === dragId); const dst = s.positions.find((x) => x.id === targetId);
@@ -352,7 +375,10 @@ function bind() {
     }, 'Перестановка');
     dragId = null;
   });
-  document.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('tr.over,tr.dragging').forEach((x) => x.classList.remove('over', 'dragging')); });
+  document.addEventListener('dragend', () => {
+    dragId = null;
+    document.querySelectorAll('tr.over,tr.dragging').forEach((x) => x.classList.remove('over', 'dragging'));
+  });
 
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;

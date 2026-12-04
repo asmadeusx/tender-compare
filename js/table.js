@@ -19,8 +19,10 @@ export function renderTable(state, view, selected, collapsed = new Set()) {
   const memberRow = (p, grouped) => {
     const rc = rowCalc(p, cs);
     const sel = selected.has(p.id);
-    return `<tr class="row ${rc.active ? '' : 'off'} ${sel ? 'sel' : ''} ${grouped ? 'grouped' : ''}" data-id="${p.id}" draggable="true">
-      <td class="grip" title="Перетащить">⠿</td>
+    // draggable — ТОЛЬКО на grip. На tr его быть не должно: иначе браузер
+    // перехватывает mousedown в input'ах и ломает выделение текста/двойной клик.
+    return `<tr class="row ${rc.active ? '' : 'off'} ${sel ? 'sel' : ''} ${grouped ? 'grouped' : ''}" data-id="${p.id}">
+      <td class="grip"><span class="grip-dots" draggable="true" title="Перетащить за точки"></span></td>
       <td><input type="checkbox" data-select="${p.id}" ${sel ? 'checked' : ''}></td>
       <td class="pos">
         <input class="cell-in pname" data-edit="name" data-pos="${p.id}" value="${esc(p.name)}">

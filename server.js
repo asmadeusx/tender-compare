@@ -440,8 +440,10 @@ export function createApp(db) {
       // === Серверные бэкапы: снимок в backups/ + список для UI ===
       if (p === '/api/backup' && req.method === 'POST') {
         const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
+        const dbPath = db.name; // путь открытой БД, а не константа модуля — иначе тесты с tmp-БД ломаются
+        if (!dbPath) return sendJson(res, 500, { error: 'in-memory db cannot be backed up' });
         try {
-          const r = createBackup(DB_PATH, bdir);
+          const r = createBackup(dbPath, bdir);
           const removed = rotateBackups(bdir);
           const st = statSync(r.file);
           return sendJson(res, 200, { ok: true, file: basename(r.file), bytes: st.size, at: st.mtime.toISOString(), rotated: removed.length });

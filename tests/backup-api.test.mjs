@@ -47,6 +47,8 @@ test('backups: список отдаёт снимок новым первым с
 
 test('backup: снимок — валидный sqlite (integrity ok)', async () => {
   const j = await (await fetch(`${base}/api/backup`, { method: 'POST' })).json();
+  assert.ok(j.ok, 'backup должен вернуть ok: true');
+  assert.ok(j.file, 'backup должен вернуть имя файла');
   const Database = (await import('better-sqlite3')).default;
   const db = new Database(join(bdir, j.file), { readonly: true, fileMustExist: true });
   assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');

@@ -49,6 +49,14 @@ before(async () => {
   assert.equal(rProd.status, 201);
 });
 
+test('export/json: конверт содержит состояние и каталог', async () => {
+  const env = await (await fetch(urlA('/api/export/json'))).json();
+  assert.equal(env.format, 'svod-tender-compare');
+  assert.equal(env.version, 1);
+  assert.equal(env.state.positions.length, 1);
+  assert.equal(env.products.length, 1);
+});
+
 test('export/sqlite: отдаёт валидный файл БД со снимком состояния', async () => {
   const res = await fetch(urlA('/api/export/sqlite'));
   assert.equal(res.status, 200);

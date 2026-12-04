@@ -48,3 +48,17 @@ export function openReport(state) {
   setTimeout(() => w.print(), 350);
   return true;
 }
+
+// Скачивание отчёта как standalone HTML-файла
+export function downloadReportHTML(state, filename) {
+  const html = buildReportHTML(state, totals(state));
+  const blob = new Blob([html], { type: 'text/html; charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

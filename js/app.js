@@ -9,6 +9,7 @@ import { renderTable, renderPartial } from './table.js';
 import { openReport } from './report.js';
 import { fmtMoney } from './ui-logic.js';
 import { resolveInitialState, startTour } from './tour.js';
+import { openReport, downloadReportHTML } from './report.js';
 
 const $ = (s) => document.querySelector(s);
 const LS_VIEWS = 'svod-views-v1';
@@ -404,6 +405,16 @@ function bind() {
     else if (a === 'export-json') download('/api/export/json', `tender-${stamp()}.json`);
     else if (a === 'import') $('#file-in').click();
     else if (a === 'report') { if (!openReport(mgr.getState())) toast('Разрешите всплывающие окна для отчёта', false, true); }
+    else if (a === 'report-download') {
+      const state = mgr.getState();
+      if (!state || !state.contractors?.length) {
+        toast('Нет данных для отчёта', false, true);
+      } else {
+        const filename = `tender-report-${stamp()}.html`;
+        downloadReportHTML(state, filename);
+        toast(`Отчёт сохранён: ${filename}`);
+      }
+    }
     else if (a === 'to-catalog') {
       const p = mgr.getState().positions.find((x) => x.id === t.dataset.pos);
       const offers = Object.fromEntries(Object.entries(p.offers || {}).filter(([, o]) => o.price > 0).map(([cid, o]) => [cid, { name: o.name, art: o.art, url: o.url, lastPrice: o.price }]));

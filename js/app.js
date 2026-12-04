@@ -622,7 +622,7 @@ function bind() {
   }
 })();
 
-/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only, устойчив к перерисовке) ============ */
+/* ============ СБРОС: модалка с тремя галочками + двойное подтверждение (append-only) ============ */
 (function bindReset() {
   const ANCHOR_SELECTOR = '[data-action="server-backup"]';
   const BTN_SELECTOR = '[data-action="reset"]';
@@ -687,13 +687,14 @@ function bind() {
     }
   });
 
-  // Делегирование: клик по кнопке сброса
+  // Делегирование: клик по кнопке сброса — открываем модалку асинхронно
   document.addEventListener('click', (e) => {
     const t = e.target.closest(BTN_SELECTOR);
     if (!t) return;
     console.log('[svod] reset clicked');
     e.preventDefault();
-    openResetModal();
+    // setTimeout обязателен: иначе обработчик модалки не успевает навеситься
+    setTimeout(() => openResetModal(), 0);
   });
 
   function openResetModal() {

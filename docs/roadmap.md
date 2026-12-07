@@ -2,38 +2,27 @@
 
 ## v1.0 «Свод тендеров» — закрыта (релиз 143 теста)
 - ~~Фаза 1 «Движок»: схема v5, каталог, аналоги, Online-Trade, транспорт, бэкапы~~
-- ~~Фаза 2 «Интерфейс»: layout, таблица, undo/redo, поиск/фильтры/виды, правки, drag,
-  группы, итоги, каталог, бэкап в UI, сброс со scope'ами, HTML-отчёт, README~~
+- ~~Фаза 2 «Интерфейс»: layout, таблица, undo/redo, поиск/фильтры/виды, правки, drag, группы, итоги, каталог, бэкап в UI, сброс со scope'ами, HTML-отчёт, README~~
 - ~~Релиз v1.0: build-release.ps1 → releases/*.zip + *.7z~~
 
 ## Трек A — v1.1 «Упрощение бэкапов» — ЗАКРЫТ (142 теста)
 Принцип: бэкап = один скачанный файл полной БД. Восстановление = импорт этого файла.
-- ~~A1. Удалены POST /api/backup, GET /api/backups, ротация KEEP и UI-обвязка
-      (кнопка серверного снимка, строка «Последний бэкап», append-only блоки)~~
-- ~~A2. GET /api/backup = алиас export/sqlite: VACUUM INTO во временный файл, поток, удаление.
-      В файле состояние + каталог + группы; импорт полного файла восстанавливает обе сущности~~
-- ~~A3. UI: одна кнопка «💾 Бэкап» → tender-<stamp>.sqlite; кнопки «Экспорт .json» и
-      «Скачать .sqlite» убраны; импорт .json оставлен для старых файлов~~
-- ~~A4. Сброс: перед выполнением автоматически скачивается бэкап-файл; галка убрана;
-      в модалке подтверждения строка «Перед сбросом будет скачан бэкап-файл»~~
-- ~~A5. tests/backup-api.test.mjs переписан: валидный SQLite-снимок; round-trip
-      state+catalog; POST /api/backup и GET /api/backups = 404~~
+- ~~A1. Удалены POST /api/backup, GET /api/backups, ротация KEEP и UI-обвязка (кнопка серверного снимка, строка «Последний бэкап», append-only блоки)~~
+- ~~A2. GET /api/backup = алиас export/sqlite: VACUUM INTO во временный файл, поток, удаление. В файле состояние + каталог + группы; импорт полного файла восстанавливает обе сущности~~
+- ~~A3. UI: одна кнопка «💾 Бэкап» → tender-<stamp>.sqlite; кнопки «Экспорт .json» и «Скачать .sqlite» убраны; импорт .json оставлен для старых файлов~~
+- ~~A4. Сброс: перед выполнением автоматически скачивается бэкап-файл; галка убрана; в модалке подтверждения строка «Перед сбросом будет скачан бэкап-файл»~~
+- ~~A5. tests/backup-api.test.mjs переписан: валидный SQLite-снимок; round-trip state+catalog; POST /api/backup и GET /api/backups = 404~~
 - ~~A6. README/roadmap обновлены, тег v1.1, архивы~~
-- Попутно удалена мина в bind(): строка `if (typeof window.__ensureResetButton ...)`,
-  разрывавшая else-if цепочку модалок.
-- CLI scripts/backup.mjs, replicate.mjs, restore.mjs оставлены как опциональные
-  power-tools (ночной бэкап/репликация); UI их не использует.
+- ~~Попутно удалена мина в bind(): строка `if (typeof window.__ensureResetButton ...)`, разрывавшая else-if цепочку модалок.~~
+- ~~CLI scripts/backup.mjs, replicate.mjs, restore.mjs оставлены как опциональные power-tools (ночной бэкап/репликация); UI их не использует.~~
 
 ## Трек B — v1.2 «Настоящий PDF» — ЗАКРЫТ (147 тестов)
 - ~~B1. vendor/pdfmake/ (pdfmake.min.js + vfs_fonts.js, линия 0.2 через npm pack + tar)~~
-- ~~B2. js/pdf-report.js: buildPdfDoc(state) → docDefinition (зеркало buildReportHTML);
-      ensurePdfMake() — ленивая загрузка вендора; downloadReportPDF~~
+- ~~B2. js/pdf-report.js: buildPdfDoc(state) → docDefinition (зеркало buildReportHTML); ensurePdfMake() — ленивая загрузка вендора; downloadReportPDF~~
 - ~~B3. Кнопка «📄 PDF» в toolbar + ветка report-pdf в bind()~~
-- ~~B4. tests/pdf-report.test.mjs: 5 тестов (структура, partial-warn, Roboto/стили/нумерация,
-      landscape, пустое состояние)~~
+- ~~B4. tests/pdf-report.test.mjs: 5 тестов (структура, partial-warn, Roboto/стили/нумерация, landscape, пустое состояние)~~
 - ~~B5. Чек-лист, README (GPL-3.0-only + раздел «Отчёты»), roadmap, тег v1.2, архивы~~
-- Окружение: fnm default 22 + профиль оболочки + .node-version; старый системный Node
-  заменён на 22 MSI (иначе Explorer-запуск start.cmd брал бы его).
+- ~~Окружение: fnm default 22 + профиль оболочки + .node-version; старый системный Node заменён на 22 MSI (иначе Explorer-запуск start.cmd брал бы его).~~
 
 ## Трек C — v2 «Go, один exe» — в процессе
 

@@ -9,6 +9,7 @@ import { renderTable, renderPartial } from './table.js';
 import { fmtMoney } from './ui-logic.js';
 import { resolveInitialState, startTour } from './tour.js';
 import { openReport, downloadReportHTML } from './report.js';
+import { downloadReportPDF } from './pdf-report.js';
 
 const $ = (s) => document.querySelector(s);
 const LS_VIEWS = 'svod-views-v1';
@@ -461,6 +462,17 @@ function bind() {
         const filename = `tender-report-${stamp()}.html`;
         downloadReportHTML(state, filename);
         toast(`Отчёт сохранён: ${filename}`);
+      }
+    }
+    else if (a === 'report-pdf') {
+      const state = mgr.getState();
+      if (!state || !state.contractors?.length) {
+        toast('Нет данных для отчёта', false, true);
+      } else {
+        const filename = `tender-report-${stamp()}.pdf`;
+        downloadReportPDF(state, filename)
+          .then(() => toast(`Отчёт сохранён: ${filename}`))
+          .catch((err) => toast('Ошибка PDF: ' + err.message, false, true));
       }
     }
     else if (a === 'to-catalog') {

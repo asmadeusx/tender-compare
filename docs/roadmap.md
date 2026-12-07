@@ -24,14 +24,16 @@
 - CLI scripts/backup.mjs, replicate.mjs, restore.mjs оставлены как опциональные
   power-tools (ночной бэкап/репликация); UI их не использует.
 
-## Трек B — v1.2 «Настоящий PDF» — план (~4-6 ч)
-Принцип: PDF на клиенте (pdfmake, vendored, офлайн, кириллица Roboto) — один код для v1 и v2.
-- B1. vendor/pdfmake/ (pdfmake.min.js + vfs_fonts.js), по образцу vendor/driver/.
-- B2. js/pdf-report.js: чистая buildPdfDoc(state) → docDefinition (шапка, лидер/экономия/
-      корзина, таблица секций, таблица позиций, предупреждение о частичных, подписи).
-- B3. Кнопка «📄 PDF» в toolbar → tender-report-<stamp>.pdf.
-- B4. node:test на buildPdfDoc + smoke генерации (%PDF-) через pdfmake printer в Node.
-- B5. Ручная проверка кириллицы/таблиц/переносов; тег v1.2.
+## Трек B — v1.2 «Настоящий PDF» — ЗАКРЫТ (147 тестов)
+- ~~B1. vendor/pdfmake/ (pdfmake.min.js + vfs_fonts.js, линия 0.2 через npm pack + tar)~~
+- ~~B2. js/pdf-report.js: buildPdfDoc(state) → docDefinition (зеркало buildReportHTML);
+      ensurePdfMake() — ленивая загрузка вендора; downloadReportPDF~~
+- ~~B3. Кнопка «📄 PDF» в toolbar + ветка report-pdf в bind()~~
+- ~~B4. tests/pdf-report.test.mjs: 5 тестов (структура, partial-warn, Roboto/стили/нумерация,
+      landscape, пустое состояние)~~
+- ~~B5. Чек-лист, README (GPL-3.0-only + раздел «Отчёты»), roadmap, тег v1.2, архивы~~
+- Окружение: fnm default 22 + профиль оболочки + .node-version; старый системный Node
+  заменён на 22 MSI (иначе Explorer-запуск start.cmd брал бы его).
 
 ## Трек C — v2 «Go, один exe» — план (~12-16 ч, параллельно)
 Принцип: сервер на Go (modernc.org/sqlite, pure Go без CGO), фронтенд v1.2 как есть в embed.FS;
@@ -56,3 +58,4 @@
 - Кнопки сайдбара — в renderSide(); модалки — openModal(title, body, onOk), вложенные через setTimeout.
 - Постоянного импортёра xlsx/CSV нет; несколько тендеров и история цен — отклонены.
 - PowerShell 7 не требуем: 5.1, pwsh подхватывается при наличии.
+- Node 22 закреплён: fnm default + профиль + .node-version; системный Node тоже 22 (MSI), чтобы не-профильные процессы не брали древний.

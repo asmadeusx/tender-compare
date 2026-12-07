@@ -1,6 +1,6 @@
 # build-release.ps1 — release archive builder
 $ErrorActionPreference = 'Stop'
-$version = 'v1.1'
+$version = 'v1.2'
 $projectName = 'tender-compare'
 $releaseFolder = ".\releases\${projectName}-${version}"
 $sourceFolder = "$releaseFolder\$projectName"

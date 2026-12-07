@@ -32,3 +32,9 @@ releases/
 tender-compare.exe
 tender-compare-go*
 go-build-cache/
+
+# Go build & dev db
+/tender-compare.exe
+/tender-compare
+/tender.sqlite
+/dev-go.sqlite

@@ -31,7 +31,7 @@ const MIME = {
   '.map': 'application/json'
 };
 
-const STATIC_ALLOWED = new Set(['index.html', 'css', 'js', 'vendor', 'examples']);
+const STATIC_ALLOWED = new Set(['index.html', 'css', 'js', 'assets', 'examples']);
 
 export function openDb(dbPath = DB_PATH) {
   if (dbPath !== ':memory:') {

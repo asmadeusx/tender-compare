@@ -19,7 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:embed index.html css js vendor examples
+//go:embed index.html css js assets examples
 var webFS embed.FS
 
 //go:embed db/schema.sql db/migrations/*.sql

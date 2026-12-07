@@ -3,8 +3,8 @@
 import { totals, comparison, sectionSum, SECTIONS } from './calc.js';
 import { fmtMoney, fmtPct } from './ui-logic.js';
 
-const SRC_PDFMAKE = 'vendor/pdfmake/pdfmake.min.js';
-const SRC_VFS = 'vendor/pdfmake/vfs_fonts.js';
+const SRC_PDFMAKE = 'assets/pdfmake/pdfmake.min.js';
+const SRC_VFS = 'assets/pdfmake/vfs_fonts.js';
 let pdfMakePromise = null;
 
 function loadScript(src) {

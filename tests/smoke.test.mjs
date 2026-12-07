@@ -7,7 +7,7 @@ test('каркас репозитория на месте', () => {
     'package.json', 'package-lock.json', 'LICENSE',
     '.gitignore', '.gitattributes', '.editorconfig',
     '.github/workflows/ci.yml', '.github/workflows/release.yml',
-    'index.html', 'db/.gitkeep', 'vendor/.gitkeep'
+    'index.html', 'db/.gitkeep', 'assets/.gitkeep'
   ];
   for (const p of required) assert.ok(existsSync(p), `нет файла: ${p}`);
 });

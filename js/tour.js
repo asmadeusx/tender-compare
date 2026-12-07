@@ -1,6 +1,6 @@
 // Обучающий тур на демо-данных: 14 шагов, по завершении — чистый лист.
 // Фабрика driver.js: window.driver.js / .jsDriver / .driver / вложенный namespace,
-// иначе — динамический импорт vendor/driver/driver.module.js.
+// иначе — динамический импорт assets/driver/driver.module.js.
 // Наблюдатель (poll 150ms) судит о жизни тура по ВИДИМОМУ оверлею/popover'у,
 // с защитным окном 1 с после drive() (popover может отрисоваться с задержкой).
 // Любое завершение → onDone({ finished }) ровно один раз.
@@ -26,7 +26,7 @@ export function resolveDriverFactory(win) {
 
 let modulePromise = null;
 function loadDriverModule() {
-  if (!modulePromise) modulePromise = import('../vendor/driver/driver.module.js');
+  if (!modulePromise) modulePromise = import('../assets/driver/driver.module.js');
   return modulePromise;
 }
 

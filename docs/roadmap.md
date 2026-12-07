@@ -35,28 +35,44 @@
 - Окружение: fnm default 22 + профиль оболочки + .node-version; старый системный Node
   заменён на 22 MSI (иначе Explorer-запуск start.cmd брал бы его).
 
-## Трек C — v2 «Go, один exe» — план (~12-16 ч, параллельно)
-Принцип: сервер на Go (modernc.org/sqlite, pure Go без CGO), фронтенд v1.2 как есть в embed.FS;
-БД рядом с exe; лаунчер не нужен — exe сам открывает браузер.
-- C0. Каркас: go.mod, main.go, embed web/, GET /api/health, автозапуск браузера,
-      go build -ldflags "-s -w"; CI: go vet + go build + node-тесты клиента.
-- C1. Слой БД: миграции schema.sql (embed), WAL, схема v5.
-- C2. API паритет с v1.1: state GET/PUT, products CRUD, groups, GET /api/backup (поток),
-      import sqlite/json, reset. Никаких серверных папок снимков.
-- C3. Фронтенд v1.2 без правок → прогнать сценарии UI против Go-сервера.
-- C4. Go httptest-тесты (паритет-набор); node-тесты клиентской логики остаются.
-- C5. build-go.ps1 → releases/tender-compare-v2.0-win-x64.zip (один exe + README);
-      кросс-сборка linux/darwin опционально.
-- C6. Приёмка на exe без Node: тур, демо, сброс, бэкап-файл, импорт, HTML, PDF, темы, drag.
-- C7. Тег v2.0; v1 — запасной вариант до подтверждения паритета.
-- C8. Окно управления (полировка v2):
-  - База (ноль зависимостей): консоль-панель — заголовок «Свод тендеров запущен»,
-    адрес и путь БД, хоткеи [B] открыть браузер, [Q] graceful stop; окно сворачивается;
-    при двойном клике из Explorer это «лицо» приложения.
-  - Стретч: tray-иконка (pure-Go systray, build-tag windows) с меню
-    «Открыть страницу» / «Завершить работу»; на linux/darwin — фолбэк консоль-панели.
-  - Отклонено: WebView/WinForms (CGO), HTA/PowerShell-компаньон (вне exe).
-  - Опция: увести логи в файл через SVOD_LOG, чтобы панель не смешивалась с потоком запросов.
+## Трек C — v2 «Go, один exe» — в процессе
+
+### Закрыто
+- ~~C0. Каркас: go.mod, main.go, embed web/, GET /api/health, автозапуск браузера~~
+- ~~C1. Слой БД: миграции schema.sql (embed), WAL, схема v5; эндпоинты state/products/group~~
+- ~~C2. API паритет с v1.2: backup (VACUUM INTO → поток), import sqlite/json, reset, export/json~~
+- ~~C3. Фронтенд v1.2 без правок → прогнать сценарии UI против Go-сервера (чек-лист зелёный)~~
+- ~~C6. Консольная панель управления: ASCII-рамка, [B] браузер, [Q] выход, graceful shutdown~~
+
+### Осталось
+- **C4. Go-тесты паритета** (~3-4 ч):
+  - httptest для всех эндпоинтов (state, products, groups, backup, import, reset)
+  - Регресс-тест на дедлок `listProducts`/`exportEnvelope` (непустая таблица + вложенный запрос)
+  - Сверка `validateState` с оригиналом js/state.js (только проверка массивов contractors/positions)
+  - Цель: 100% покрытие критических путей, чтобы рефакторинг не ломал паритет
+
+- **C5. Релиз v2.0** (~1 ч):
+  - `build-go.ps1`: сборка exe, упаковка в zip с README + LICENSE
+  - Обновить README: раздел «Установка из exe (v2)» в начало
+  - Коммит + тег v2.0 + публикация релиза на GitHub
+  - Node-версия остаётся запасным вариантом (server.js + package.json не удаляем)
+
+- **C6-стретч. Настоящее GUI-окно** (после v2.0, отдельным минорным релизом):
+  - **fyne** (pure-Go, кроссплатформенно) — окно с кнопками «Открыть браузер» / «Завершить»,
+    сворачивание в трей, иконка приложения. +1 МБ к exe.
+  - **walk** (только Windows, CGO) — нативное Win32-окно, tray-иконка из коробки.
+    Требует MinGW при сборке.
+  - **WebView2-обёртка** (wails.io) — окно = браузер, в нём можно показать сам интерфейс
+    приложения (а не отдельную панель). Тянет Edge WebView2 runtime (есть на Windows 10/11).
+  - Отклонено: HTA/PowerShell-компаньон (вне exe), Electron (Node-зависимость).
+  - Решение: fyne — сохраняет pure-Go, один exe, кроссплатформенность.
+
+- **C7. Кросс-сборка Linux/macOS** (в последнюю очередь):
+  - `GOOS=linux GOARCH=amd64 go build` → tender-compare-linux
+  - `GOOS=darwin GOARCH=arm64 go build` → tender-compare-darwin
+  - Упаковать в отдельные архивы с README для каждой платформы
+  - Тестирование: минимальный smoke-тест (health endpoint + static) на каждой ОС
+  - Документация: раздел в README «Installation on Linux/macOS»
 
 ## Договорённости
 - Бэкап = скачанный файл полной БД; серверных снимков/ротации/списков нет; backups/ сервером не создаётся.

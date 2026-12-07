@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -53,6 +56,7 @@ func main() {
 
 	addr := host + ":" + port
 	srv := &http.Server{Addr: addr, Handler: h.Routes()}
+
 	go func() {
 		log.Printf("[svod-go] http://%s · db: %s", addr, dbPath)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -61,15 +65,61 @@ func main() {
 	}()
 
 	time.Sleep(100 * time.Millisecond)
-	openBrowser("http://" + addr)
+	printBanner(addr, dbPath)
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	log.Println("[svod-go] shutting down...")
+	quit := make(chan bool, 1)
+	go func() {
+		controlPanel(addr, quit)
+	}()
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case <-quit:
+		log.Println("[svod-go] user requested shutdown")
+	case <-sig:
+		log.Println("[svod-go] signal received")
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+func printBanner(addr, dbPath string) {
+	fmt.Println()
+	fmt.Println("+==========================================================+")
+	fmt.Println("|  Tender Compare is running                               |")
+	fmt.Println("+----------------------------------------------------------+")
+	fmt.Printf("|  URL:      http://%-39s|\n", addr)
+	fmt.Printf("|  Database: %-46s|\n", dbPath)
+	fmt.Println("+----------------------------------------------------------+")
+	fmt.Println("|  [B] Open in browser                                     |")
+	fmt.Println("|  [Q] Quit application                                    |")
+	fmt.Println("+==========================================================+")
+	fmt.Println()
+}
+func controlPanel(addr string, quit chan<- bool) {
+	scanner := bufio.NewScanner(os.Stdin)
+	for {
+		fmt.Print("> ")
+		if !scanner.Scan() {
+			quit <- true
+			return
+		}
+		line := strings.TrimSpace(strings.ToUpper(scanner.Text()))
+		switch line {
+		case "B":
+			openBrowser("http://" + addr)
+			fmt.Println("Browser opened: http://" + addr)
+		case "Q", "":
+			quit <- true
+			return
+		default:
+			fmt.Println("Unknown command. [B] = browser, [Q] = quit.")
+		}
+	}
 }
 
 func openBrowser(url string) {

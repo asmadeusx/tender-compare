@@ -11,7 +11,7 @@ if (Test-Path ".\releases\${projectName}-${version}.zip") { Remove-Item ".\relea
 if (Test-Path ".\releases\${projectName}-${version}.7z") { Remove-Item ".\releases\${projectName}-${version}.7z" }
 
 # Exclusions
-$exclude = @('.git', 'node_modules', 'backups', 'db\tender.sqlite', 'tools', 'tests', 'roadmap.md', '.DS_Store', 'Thumbs.db', 'build-release.ps1', 'releases')
+$exclude = @('.git', 'node_modules', 'backups', 'db\tender.sqlite', 'tools', 'tests', 'roadmap.md', '.DS_Store', 'Thumbs.db', 'build-release.ps1', 'releases', 'main.go', 'go.mod', 'go.sum', 'internal', 'tender-compare.exe', 'tender.sqlite', 'dev-go.sqlite', 'build-go.ps1')
 
 # Create structure
 New-Item -ItemType Directory -Force -Path $sourceFolder | Out-Null

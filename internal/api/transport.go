@@ -15,7 +15,7 @@ import (
 	"github.com/asmadeusx/tender-compare/internal/db"
 
 	"strings"
-
+	"bytes"
 	"time"
 )
 
@@ -90,19 +90,23 @@ func exportEnvelope(database *sql.DB) (*envelope, error) {
 	return env, nil
 }
 
-// validateState — базовые инварианты состояния (порт js/state.js validateState).
-// TODO(C4): сверить с оригиналом и ужесточить при расхождении.
+// validateState — паритет с js/state.js: state должен быть объектом с массивами contractors и positions.
 func validateState(raw json.RawMessage) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return false
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return false
 	}
-	for _, key := range []string{"contractors", "positions", "views"} {
-		if v, ok := m[key]; ok && string(v) != "null" {
-			var arr []any
-			if err := json.Unmarshal(v, &arr); err != nil {
-				return false
-			}
+	for _, key := range []string{"contractors", "positions"} {
+		v, ok := m[key]
+		if !ok {
+			return false
+		}
+		trimmed := bytes.TrimLeft(v, " \t\r\n")
+		if len(trimmed) == 0 || trimmed[0] != '[' {
+			return false
 		}
 	}
 	return true

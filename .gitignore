@@ -27,3 +27,8 @@ tools/
 
 # Release archives
 releases/
+
+# Go binaries and build cache
+tender-compare.exe
+tender-compare-go*
+go-build-cache/

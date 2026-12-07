@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
-import { createBackup, listBackups, rotateBackups, DEFAULT_DIR } from './scripts/backup.mjs';
 import { validateState, createEmptyState } from './js/state.js';
 import { groupCalc } from './js/calc.js';
 
@@ -381,7 +380,7 @@ export function createApp(db) {
         return sendJson(res, 200, exportEnvelope(db));
       }
 
-      if (p === '/api/export/sqlite' && req.method === 'GET') {
+      if ((p === '/api/export/sqlite' || p === '/api/backup') && req.method === 'GET') {
         const tmpFile = join(tmpdir(), `svod-export-${randomUUID()}.sqlite`);
         try {
           db.prepare('VACUUM INTO ?').run(tmpFile);
@@ -437,33 +436,7 @@ export function createApp(db) {
           rmSync(tmpFile, { force: true });
         }
       }
-
-      // === Серверные бэкапы: снимок в backups/ + список для UI ===
-      if (p === '/api/backup' && req.method === 'POST') {
-        const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
-        const dbPath = db.name; // путь открытой БД, а не константа модуля — иначе тесты с tmp-БД ломаются
-        if (!dbPath) return sendJson(res, 500, { error: 'in-memory db cannot be backed up' });
-        try {
-          let when = Date.now();
-          if (when - lastBackupWhen < 1000) when = lastBackupWhen + 1000;
-          lastBackupWhen = when;
-          const r = createBackup(dbPath, bdir, new Date(when));
-          const removed = rotateBackups(bdir);
-          const st = statSync(r.file);
-          return sendJson(res, 200, { ok: true, file: basename(r.file), bytes: st.size, at: st.mtime.toISOString(), rotated: removed.length });
-        } catch (e) {
-          return sendJson(res, 500, { error: 'backup failed: ' + e.message });
-        }
-      }
-      if (p === '/api/backups' && req.method === 'GET') {
-        const bdir = process.env.SVOD_BACKUP_DIR || DEFAULT_DIR;
-        const backups = listBackups(bdir).reverse().map((f) => {
-          const st = statSync(join(bdir, f));
-          return { file: f, bytes: st.size, at: st.mtime.toISOString() };
-        });
-        return sendJson(res, 200, { ok: true, backups });
-      }
-
+      
       // === Сброс ===
       if (p === '/api/reset' && req.method === 'POST') {
         const raw = await readBody(req);

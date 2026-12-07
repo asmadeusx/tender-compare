@@ -38,9 +38,8 @@ export function renderSide(state, T, views) {
         <button data-action="start-tour">🎓 Обучение</button>
         <button data-action="load-demo">📦 Демо</button>
         <button data-action="catalog">Каталог товаров</button>
-        <button data-action="backup">Бэкап .sqlite</button>
+        <button data-action="backup">💾 Бэкап</button>
         <button data-action="reset" style="color:var(--red,#ff5063)">🔄 Сброс…</button>
-        <button data-action="export-json">Экспорт .json</button>
         <button data-action="import">Импорт файла…</button>
       </div></div>`;
 }

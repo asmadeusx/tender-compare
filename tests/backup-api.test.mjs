@@ -1,56 +1,67 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { startServer } from '../server.js';
 
-let ctx, base, tmp, bdir;
+let ctx, base, tmp;
 
 before(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'svod-bkapi-'));
-  bdir = join(tmp, 'backups');
-  process.env.SVOD_BACKUP_DIR = bdir; // эндпоинты читают env на запрос — боевой backups/ не трогаем
+  tmp = mkdtempSync(join(tmpdir(), 'svod-bkfile-'));
   ctx = await startServer({ host: '127.0.0.1', port: 0, dbPath: join(tmp, 't.sqlite') });
   base = `http://127.0.0.1:${ctx.port}`;
 });
 
 after(() => {
-  delete process.env.SVOD_BACKUP_DIR;
   ctx?.server.close();
   ctx?.db.close();
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-test('backups: пустой список на чистой папке', async () => {
-  const j = await (await fetch(`${base}/api/backups`)).json();
-  assert.deepEqual(j.backups, []);
-});
-
-test('backup: POST создаёт снимок в SVOD_BACKUP_DIR', async () => {
-  const r = await fetch(`${base}/api/backup`, { method: 'POST' });
+test('backup: GET /api/backup отдаёт валидный SQLite-снимок', async () => {
+  const r = await fetch(`${base}/api/backup`);
   assert.equal(r.status, 200);
-  const j = await r.json();
-  assert.equal(j.ok, true);
-  assert.match(j.file, /^tender-\d{14}\.sqlite$/);
-  assert.ok(j.bytes > 0);
-  assert.ok(existsSync(join(bdir, j.file)));
-});
-
-test('backups: список отдаёт снимок новым первым с метаданными', async () => {
-  const j = await (await fetch(`${base}/api/backups`)).json();
-  assert.equal(j.backups.length, 1);
-  assert.match(j.backups[0].file, /^tender-\d{14}\.sqlite$/);
-  assert.ok(j.backups[0].bytes > 0);
-  assert.ok(j.backups[0].at);
-});
-
-test('backup: снимок — валидный sqlite (integrity ok)', async () => {
-  const j = await (await fetch(`${base}/api/backup`, { method: 'POST' })).json();
-  assert.ok(j.ok, 'backup должен вернуть ok: true');
-  assert.ok(j.file, 'backup должен вернуть имя файла');
-  const Database = (await import('better-sqlite3')).default;
-  const db = new Database(join(bdir, j.file), { readonly: true, fileMustExist: true });
-  assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+  const buf = Buffer.from(await r.arrayBuffer());
+  assert.equal(buf.subarray(0, 16).toString('latin1'), 'SQLite format 3\0');
+  const snap = join(tmp, 'snap.sqlite');
+  writeFileSync(snap, buf);
+  const db = new Database(snap, { readonly: true });
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name);
   db.close();
+  assert.ok(tables.length >= 2, 'в снимке есть таблицы схемы');
+});
+
+test('backup+import: полный файл восстанавливает состояние и каталог', async () => {
+  const pr = await fetch(`${base}/api/products`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: 'p-bk', name: 'Корпус', art: 'A-1', offers: {} })
+  });
+  assert.ok(pr.ok);
+  const stateBefore = (await (await fetch(`${base}/api/state`)).json()).state;
+
+  const snap = Buffer.from(await (await fetch(`${base}/api/backup`)).arrayBuffer());
+
+  const rr = await fetch(`${base}/api/reset`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ state: true, catalog: true, factory: false })
+  });
+  assert.ok(rr.ok);
+  const wiped = await (await fetch(`${base}/api/products`)).json();
+  assert.equal(wiped.length, 0);
+
+  const ir = await fetch(`${base}/api/import/sqlite`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-sqlite3' }, body: snap
+  });
+  assert.ok(ir.ok);
+  const products = await (await fetch(`${base}/api/products`)).json();
+  assert.ok(products.some((p) => p.id === 'p-bk'), 'каталог восстановлен');
+  const stateAfter = (await (await fetch(`${base}/api/state`)).json()).state;
+  assert.deepEqual(stateAfter, stateBefore, 'состояние восстановлено');
+});
+
+test('backup: серверные снимки удалены — POST /api/backup и GET /api/backups = 404', async () => {
+  assert.equal((await fetch(`${base}/api/backups`)).status, 404);
+  assert.equal((await fetch(`${base}/api/backup`, { method: 'POST' })).status, 404);
 });

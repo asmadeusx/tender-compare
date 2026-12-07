@@ -28,9 +28,15 @@ tools/
 # Release archives
 releases/
 
-# Go binaries and build cache
+# Go build artifacts
 tender-compare.exe
+tender-compare.exe~
 tender-compare-go*
 go-build-cache/
-tender.sqlite
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+snap.sqlite
 dev-go.sqlite
+dev-go.sqlite-shm
+dev-go.sqlite-wal

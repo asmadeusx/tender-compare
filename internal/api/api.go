@@ -43,6 +43,12 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("PUT /api/products/{id}", h.updateProduct)
 	mux.HandleFunc("DELETE /api/products/{id}", h.deleteProduct)
 	mux.HandleFunc("PUT /api/positions/{id}/group", h.putGroup)
+	mux.HandleFunc("GET /api/backup", h.backup)
+	mux.HandleFunc("GET /api/export/sqlite", h.backup)
+	mux.HandleFunc("GET /api/export/json", h.exportJSON)
+	mux.HandleFunc("POST /api/import/json", h.importJSON)
+	mux.HandleFunc("POST /api/import/sqlite", h.importSQLite)
+	mux.HandleFunc("POST /api/reset", h.reset)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 404, map[string]any{"error": "not found"})
 	})
@@ -158,7 +164,7 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 	rows.Close() // освобождаем соединение ДО повторных запросов
 	products := []productJSON{}
 	for _, p := range base {
-		offers, err := h.offersOf(p.ID)
+		offers, err := offersOf(h.db, p.ID)
 		if err != nil {
 			sendJSON(w, 500, map[string]any{"error": "internal error"})
 			return
@@ -284,7 +290,7 @@ func (h *Handler) updateProduct(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 500, map[string]any{"error": "internal error"})
 		return
 	}
-	offers, err := h.offersOf(id)
+	offers, err := offersOf(h.db, id)
 	if err != nil {
 		sendJSON(w, 500, map[string]any{"error": "internal error"})
 		return
@@ -392,8 +398,8 @@ func (h *Handler) putGroup(w http.ResponseWriter, r *http.Request) {
 
 // --- вспомогательные ---
 
-func (h *Handler) offersOf(productID string) (map[string]offerJSON, error) {
-	rows, err := h.db.Query(`SELECT contractor_id, name, art, url, last_price, last_seen
+func offersOf(db *sql.DB, productID string) (map[string]offerJSON, error) {
+	rows, err := db.Query(`SELECT contractor_id, name, art, url, last_price, last_seen
 		FROM product_offers WHERE product_id = ?`, productID)
 	if err != nil {
 		return nil, err

@@ -22,7 +22,7 @@
 ## Системные требования
 
 - Windows 10+ (x64)
-- Node.js 20+ (portable в `tools/` или системный)
+- Go 1.27+ (или просто "скачать релиз")
 - Браузер: Chrome, Edge, Firefox (последние версии)
 
 ## Быстрый старт
@@ -41,11 +41,18 @@
 
 **Требования:** Windows 10+ x64. Node.js не требуется.
 
+## Установка из исходников (v2, Go)
+Требования: Go 1.27+
+
+```powershell
+git clone https://github.com/asmadeusx/tender-compare.git
+cd tender-compare
+go build -ldflags "-s -w" -o tender-compare.exe .
+.\tender-compare.exe
+```
+
 ## Установка из исходников (v1, Node.js — запасной вариант)
-
 Требования: Node.js 22+, npm.
-
-### Из исходников
 
 ```powershell
 git clone https://github.com/asmadeusx/tender-compare.git
@@ -53,43 +60,8 @@ cd tender-compare
 npm install
 node server.js
 ```
+
 Порт: 8787. Адрес и порт меняются через переменные окружения SVOD_HOST и SVOD_PORT.
-
-## Структура проекта
-
-```
-tender-compare/
-├── server.js              # HTTP-сервер + API + миграции БД
-├── index.html             # Точка входа
-├── js/
-│   ├── app.js             # Оркестрация UI, обработчики, модалки
-│   ├── state.js           # StateManager, undo/redo, валидация
-│   ├── storage.js         # Автосейв, debounce, localStorage
-│   ├── calc.js            # Итоги, сравнение, секции
-│   ├── contractors.js     # Рендер сайдбара и карточек
-│   ├── table.js           # Рендер таблицы позиций
-│   ├── ui-logic.js        # fmtMoney, fmtPct
-│   ├── report.js          # Отчёт (HTML + скачивание)
-│   ├── tour.js            # Обучающий тур (driver.js)
-│   └── demo-data.js       # Демо-набор (29 позиций, DNS + CITILINK)
-├── css/
-│   ├── app.css            # Основные стили
-│   └── table.css          # Стили таблицы
-├── db/
-│   └── schema.sql         # Схема БД + миграции
-├── scripts/               # Опциональные CLI power-tools (ночной бэкап/репликация/restore)
-│   ├── backup.mjs
-│   ├── replicate.mjs
-│   ├── restore.mjs
-│   └── check-syntax.mjs
-├── tests/                 # 147 тестов (node:test)
-├── vendor/                # driver.js (тур), pdfmake (PDF)
-├── start.cmd              # Лаунчер для Windows
-├── _launch.ps1            # Служебный PowerShell-скрипт
-├── build-release.ps1      # Сборка релизных архивов в releases/
-├── package.json
-└── README.md
-```
 
 ## API эндпоинты
 
@@ -132,9 +104,16 @@ scripts/restore.mjs. Это power-tools, не часть пользовател�
 - **Печать браузера** (Ctrl+P → «Сохранить как PDF») остаётся запасным путём из HTML-отчёта.
 
 ## Тесты
+Для v1
 ```
 npm test
 ```
+
+Для v2
+```
+go test ./...
+```
+
 - 147 тестов покрывают:
 - Серверные эндпоинты (state, products, groups, backup-файл, reset, export/import)
 - Контракт бэкапа: валидный SQLite-снимок; round-trip state+catalog; удалённые эндпоинты = 404

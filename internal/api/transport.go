@@ -15,6 +15,8 @@ import (
 	"github.com/asmadeusx/tender-compare/internal/db"
 
 	"strings"
+
+	"time"
 )
 
 var (
@@ -44,6 +46,7 @@ type envelope struct {
 
 func exportEnvelope(database *sql.DB) (*envelope, error) {
 	env := &envelope{Format: "svod-tender-compare", Version: 1, Products: []envProduct{}}
+	env.ExportedAt = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	var value, updated string
 	err := database.QueryRow("SELECT value, updated_at FROM kv_state WHERE key = 'state'").Scan(&value, &updated)
 	switch {

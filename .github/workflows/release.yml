@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -40,6 +41,10 @@ jobs:
         with:
           go-version: '1.27'
 
+      - name: Set up MinGW (Windows)
+        if: matrix.goos == 'windows'
+        uses: egor-tensin/setup-mingw@v2
+
       - name: Install GUI build deps (Linux)
         if: matrix.goos == 'linux'
         run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
@@ -47,23 +52,30 @@ jobs:
       - name: Build
         run: go build -ldflags "-s -w" -o tender-compare${{ matrix.suffix }} .
 
-      - name: Smoke test
+      - name: Smoke test (health + static)
         shell: bash
         run: |
           chmod +x tender-compare${{ matrix.suffix }}
-          # Запускаем на свободном порту, ждём health, убиваем
-          export SVOD_PORT=0 SVOD_DB=":memory:" SVOD_NOGUI=1
-          ./tender-compare${{ matrix.suffix }} &
-          PID=$!
-          sleep 2
-          if kill -0 $PID 2>/dev/null; then
-            echo "Process alive after 2s — OK"
-            kill $PID
-            wait $PID 2>/dev/null || true
-          else
-            echo "Process died immediately"
+          export SVOD_NOGUI=1 SVOD_DB=":memory:" SVOD_PORT=8799
+          # Держим stdin открытым (sleep не завершается), иначе консольная
+          # панель получит EOF и выключит сервер раньше проверки.
+          sleep 30 | ./tender-compare${{ matrix.suffix }} &
+          # Ждём готовности сервера (до 10 сек)
+          ok=""
+          for i in $(seq 1 10); do
+            if curl -sf http://127.0.0.1:8799/api/health > /dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ -z "$ok" ]; then
+            echo "health endpoint never came up"
             exit 1
           fi
+          echo "--- GET /api/health ---"
+          curl -sf http://127.0.0.1:8799/api/health
+          echo
+          echo "--- GET / (static) ---"
+          curl -sf http://127.0.0.1:8799/ -o /dev/null -w "static: HTTP %{http_code}\n"
+          echo "Smoke test OK"
 
       - name: Prepare release archive
         shell: bash
@@ -73,7 +85,7 @@ jobs:
           cp README.md LICENSE release/ 2>/dev/null || cp README.md release/
           cd release
           if [ "${{ matrix.archive }}" = "zip" ]; then
-            zip -r ../tender-compare-${{ github.ref_name }}-${{ matrix.goos }}-${{ matrix.goarch }}.zip .
+            powershell -NoProfile -Command "Compress-Archive -Path * -DestinationPath ../tender-compare-${{ github.ref_name }}-${{ matrix.goos }}-${{ matrix.goarch }}.zip -Force"
           else
             tar czf ../tender-compare-${{ github.ref_name }}-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz .
           fi

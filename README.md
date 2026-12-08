@@ -27,15 +27,28 @@
 
 ## Быстрый старт
 
-## Установка из exe (v2, Go)
+## Установка (v2, Go)
 
 Один файл, без Node.js, без зависимостей.
 
-1. Скачайте `tender-compare-v2.0-win-x64.zip` со страницы релизов
-2. Распакуйте в любую папку без кириллицы в пути
-3. Двойной клик по `tender-compare.exe` — откроется консольная панель
-4. Нажмите `B` для открытия браузера на http://127.0.0.1:8787
-5. Для остановки — нажмите `Q` в консоли или закройте окно
+### Windows
+1. Скачай `tender-compare-vX.Y.Z-windows-amd64.zip` со страницы [Releases](https://github.com/asmadeusx/tender-compare/releases)
+2. Распакуй, запусти `tender-compare.exe`
+3. Откроется окно управления; кнопка «🌐 Открыть в браузере» запустит интерфейс.
+
+### Linux (x86_64)
+1. Скачай `tender-compare-vX.Y.Z-linux-amd64.tar.gz` со страницы [Releases](https://github.com/asmadeusx/tender-compare/releases)
+2. Распакуй, tar xzf tender-compare-vX.Y.Z-linux-amd64.tar.gz
+3. Запусти ./tender-compare
+Требования: OpenGL-драйвер (обычно есть на десктопе). На headless-сервере — SVOD_NOGUI=1.
+
+
+
+### macOS (Apple Silicon)
+1. Скачай `tender-compare-vX.Y.Z-darwin-arm64.tar.gz` со страницы [Releases](https://github.com/asmadeusx/tender-compare/releases)
+2. Распакуй архив
+3. Запусти tender-compare
+При первом запуске macOS может спросить разрешение — разреши в System Settings → Privacy & Security.
 
 База данных `tender.sqlite` создаётся рядом с exe. Бэкапы — кнопка «💾 Бэкап» в UI.
 
@@ -62,6 +75,14 @@ node server.js
 ```
 
 Порт: 8787. Адрес и порт меняются через переменные окружения SVOD_HOST и SVOD_PORT.
+
+## Переменные окружения
+
+Переменная          По умолчанию    Описание
+SVOD_HOST           127.0.0.1       Адрес сервера
+SVOD_PORT           8787            Порт
+SVOD_DB             tender.sqlite   Путь к БД
+SVOD_NOGUI          (пусто)         1 = консольный режим без GUI
 
 ## API эндпоинты
 

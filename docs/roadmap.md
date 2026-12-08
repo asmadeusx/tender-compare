@@ -58,11 +58,11 @@
   - ~~Шаг 5: упаковка релиза** `fyne package -icon` (иконка самого .exe в проводнике/«Пуске»), README, тег v2.1~~
 
 - **C7. Кросс-сборка Linux/macOS** (в последнюю очередь):
-  - `GOOS=linux GOARCH=amd64 go build` → tender-compare-linux
-  - `GOOS=darwin GOARCH=arm64 go build` → tender-compare-darwin
-  - Упаковать в отдельные архивы с README для каждой платформы
-  - Тестирование: минимальный smoke-тест (health endpoint + static) на каждой ОС
-  - Документация: раздел в README «Installation on Linux/macOS»
+  - ~~`GOOS=linux GOARCH=amd64 go build` → tender-compare-linux~~
+  - ~~`GOOS=darwin GOARCH=arm64 go build` → tender-compare-darwin~~
+  - ~~Упаковать в отдельные архивы с README для каждой платформы~~
+  - ~~Тестирование: минимальный smoke-тест (health endpoint + static) на каждой ОС~~
+  - ~~Документация: раздел в README «Installation on Linux/macOS»~~
 
 ## Договорённости
 - Бэкап = скачанный файл полной БД; серверных снимков/ротации/списков нет; backups/ сервером не создаётся.

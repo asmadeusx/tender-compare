@@ -40,3 +40,5 @@ snap.sqlite
 dev-go.sqlite
 dev-go.sqlite-shm
 dev-go.sqlite-wal
+# runtime log
+tender-compare.log

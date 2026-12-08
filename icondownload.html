@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<canvas id="c" width="256" height="256"></canvas>
+<script>
+const ctx = c.getContext('2d');
+ctx.font = '230px "Segoe UI Emoji"';
+ctx.textAlign = 'center';
+ctx.textBaseline = 'middle';
+ctx.fillText('📈', 128, 138);
+const a = document.createElement('a');
+a.download = 'icon.png';
+a.href = c.toDataURL('image/png');
+a.click();
+</script>

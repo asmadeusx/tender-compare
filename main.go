@@ -18,6 +18,7 @@ import (
 
 	"github.com/asmadeusx/tender-compare/internal/api"
 	"github.com/asmadeusx/tender-compare/internal/db"
+	"github.com/asmadeusx/tender-compare/internal/gui"
 )
 
 //go:embed index.html css js assets examples
@@ -67,6 +68,23 @@ func main() {
 	time.Sleep(100 * time.Millisecond)
 	printBanner(addr, dbPath)
 
+	sv, _ := db.SchemaVersion(database)
+
+	if os.Getenv("SVOD_NOGUI") != "1" {
+		iconPNG, _ := webFS.ReadFile("assets/icon.png")
+		gui.Run(gui.Config{
+			URL:       "http://" + addr,
+			DBPath:    dbPath,
+			SchemaVer: sv,
+			OnOpen:    func() { openBrowser("http://" + addr) },
+			IconPNG:   iconPNG,
+		})
+		log.Println("[svod-go] GUI closed, shutting down")
+		shutdown(srv)
+		return
+	}
+
+	// --- консольная панель (fallback / headless) ---
 	quit := make(chan bool, 1)
 	go func() {
 		controlPanel(addr, quit)
@@ -81,7 +99,10 @@ func main() {
 	case <-sig:
 		log.Println("[svod-go] signal received")
 	}
+	shutdown(srv)
+}
 
+func shutdown(srv *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
@@ -100,6 +121,7 @@ func printBanner(addr, dbPath string) {
 	fmt.Println("+==========================================================+")
 	fmt.Println()
 }
+
 func controlPanel(addr string, quit chan<- bool) {
 	scanner := bufio.NewScanner(os.Stdin)
 	for {

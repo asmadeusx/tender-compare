@@ -52,17 +52,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
 
       - name: Build
-        run: go build -ldflags "-s -w" -o tender-compare${{ matrix.suffix }} .
+        shell: bash
+        run: |
+          LDFLAGS="-s -w"
+          if [ "${{ matrix.goos }}" = "windows" ]; then LDFLAGS="-H windowsgui $LDFLAGS"; fi
+          go build -ldflags "$LDFLAGS" -o tender-compare${{ matrix.suffix }} .
 
       - name: Smoke test (health + static)
         shell: bash
         run: |
           chmod +x tender-compare${{ matrix.suffix }}
           export SVOD_NOGUI=1 SVOD_DB=":memory:" SVOD_PORT=8799
-          # Держим stdin открытым (sleep не завершается), иначе консольная
-          # панель получит EOF и выключит сервер раньше проверки.
           sleep 30 | ./tender-compare${{ matrix.suffix }} &
-          # Ждём готовности сервера (до 10 сек)
           ok=""
           for i in $(seq 1 10); do
             if curl -sf http://127.0.0.1:8799/api/health > /dev/null; then ok=1; break; fi

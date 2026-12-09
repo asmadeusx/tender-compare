@@ -262,6 +262,10 @@ function loadDemo() {
 }
 
 function bind() {
+  // Инициализация тумблера вида отчёта
+  const mode = localStorage.getItem('reportMode') || 'simple';
+  const btn = document.getElementById('btn-report-mode');
+  if (btn) btn.textContent = mode === 'extended' ? 'Вид: расширенный' : 'Вид: простой';
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-action]');
     if (!t) {
@@ -463,6 +467,12 @@ function bind() {
         downloadReportHTML(state, filename);
         toast(`Отчёт сохранён: ${filename}`);
       }
+    }
+    else if (a === 'report-mode') {
+      const mode = localStorage.getItem('reportMode') === 'extended' ? 'simple' : 'extended';
+      localStorage.setItem('reportMode', mode);
+      const btn = document.getElementById('btn-report-mode');
+      btn.textContent = mode === 'extended' ? 'Вид: расширенный' : 'Вид: простой';
     }
     else if (a === 'report-pdf') {
       const state = mgr.getState();

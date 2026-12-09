@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>СВОД — сравнение цен поставщиков без Excel-простыни</title>
+<meta name="description" content="СВОД — локальное приложение для сравнения цен поставщиков: один exe, SQLite, отчёты HTML и PDF, без облака.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
+<style>
+  :root{
+    --bg:#0d1319; --panel:#141c25; --panel-2:#1b2632; --overlay:#223140;
+    --line:#2a3a4a; --ink:#eaf1f7; --muted:#8fa3b3;
+    --accent:#4d8dff; --amber:#ffb224; --good:#3bdf8b; --bad:#ff5d5d;
+    --group:#ff4d9d; --info:#35d0ff;
+    --radius:10px;
+    --font:system-ui,"Segoe UI",Roboto,sans-serif;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:70px}
+  body{margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 var(--font)}
+  a{color:var(--accent)}
+  .top{
+    position:sticky; top:0; z-index:10; height:56px;
+    display:flex; align-items:center; justify-content:space-between; padding:0 20px;
+    border-bottom:1px solid var(--line);
+    background:
+      radial-gradient(600px 120px at 12% -40%, rgba(77,141,255,.26), transparent 70%),
+      radial-gradient(520px 120px at 55% -60%, rgba(255,77,157,.18), transparent 70%),
+      radial-gradient(460px 120px at 88% -40%, rgba(59,223,139,.16), transparent 70%),
+      var(--panel);
+  }
+  .brand{display:flex; align-items:center; gap:9px; color:var(--ink); text-decoration:none; font-weight:650}
+  .top nav{display:flex; gap:18px; font-size:13.5px}
+  .top nav a{color:var(--muted); text-decoration:none}
+  .top nav a:hover{color:var(--ink)}
+  .wrap{max-width:1120px; margin:0 auto; padding:72px 24px}
+  h1{font-size:clamp(30px,5vw,44px); line-height:1.15; margin:18px auto 0; max-width:820px}
+  h2{font-size:26px; margin:0 0 10px}
+  .lead{color:var(--muted); margin:0}
+  .hero{
+    text-align:center; padding:88px 24px 64px;
+    background:
+      radial-gradient(900px 320px at 50% -120px, rgba(77,141,255,.16), transparent 70%),
+      radial-gradient(700px 260px at 78% -100px, rgba(255,77,157,.10), transparent 70%);
+  }
+  .hero .lead{font-size:17px; max-width:760px; margin:16px auto 26px}
+  .badge{display:inline-block; border:1px solid var(--line); background:var(--panel);
+    border-radius:999px; padding:5px 14px; font-family:var(--mono); font-size:12px; color:var(--muted)}
+  .cta{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
+  .btn{display:inline-block; border:1px solid var(--line); background:var(--panel-2);
+    border-radius:var(--radius); padding:10px 18px; color:var(--ink); text-decoration:none;
+    font-weight:600; transition:border-color .15s, transform .12s}
+  .btn:hover{border-color:var(--accent); transform:translateY(-1px)}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),var(--info)); border-color:transparent; color:#fff}
+  .chips{display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin-top:18px}
+  .chip{border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:12.5px; color:var(--muted)}
+  /* Кадры: контейнер 16:9 резервирует место; img уменьшается сам, никогда не растягивается */
+  .shot{position:relative; max-width:1120px; margin:28px auto 0; aspect-ratio:16/9;
+    border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--panel)}
+  .shot img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:top center; display:block}
+  .shot .ph{position:absolute; inset:8px; display:flex; align-items:center; justify-content:center;
+    border:2px dashed var(--overlay); border-radius:8px; color:var(--muted); font-family:var(--mono); font-size:13px}
+  .shot--gui{max-width:420px; aspect-ratio:16/10; margin:0}
+  figcaption{color:var(--muted); font-size:12.5px; margin-top:8px; text-align:center}
+  .compare{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  .col{border:1px solid var(--line); border-top:3px solid var(--overlay); border-radius:var(--radius);
+    background:var(--panel); padding:18px 20px}
+  .col.now{border-top-color:var(--good)}
+  .col h3{margin:0 0 8px; font-size:15px}
+  .col p{margin:0; color:var(--muted)}
+  .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-top:22px}
+  .card{position:relative; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius);
+    background:var(--panel); padding:16px 18px}
+  .card::before{content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--edge,var(--accent))}
+  .card h3{margin:0 0 8px; font-size:15px}
+  .card p{margin:0; color:var(--muted); font-size:13.5px}
+  .media{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px}
+  .media .shot{margin:0; max-width:none}
+  .split{display:grid; grid-template-columns:1.4fr 1fr; gap:24px; align-items:start}
+  .facts{display:flex; flex-direction:column; gap:8px}
+  .fact{border:1px solid var(--line); border-left:3px solid var(--good); border-radius:var(--radius);
+    background:var(--panel); padding:10px 14px; font-family:var(--mono); font-size:13px}
+  .start{display:grid; grid-template-columns:1.6fr 1fr; gap:24px; align-items:start}
+  .steps{margin:14px 0 18px; padding-left:20px}
+  .steps li{margin-bottom:10px}
+  pre.code{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:14px 16px; font-family:var(--mono); font-size:12.5px; overflow:auto; margin:0}
+  pre.code .c{color:var(--muted)}
+  .dl{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:22px}
+  .dl .size{font-family:var(--mono); font-size:12px; color:var(--muted); margin:0 0 12px}
+  .dl .note{font-size:12.5px; color:var(--muted); margin:12px 0 0}
+  .more{margin-top:16px; font-size:13.5px}
+  details{border:1px solid var(--line); border-radius:var(--radius); background:var(--panel);
+    padding:12px 16px; margin-bottom:8px}
+  summary{cursor:pointer; font-weight:600}
+  details p{color:var(--muted); margin:10px 0 0}
+  footer{border-top:1px solid var(--line); background:var(--panel); padding:22px 24px;
+    display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; color:var(--muted); font-size:12.5px}
+  footer a{color:var(--muted); text-decoration:none}
+  footer a:hover{color:var(--ink)}
+  @media (max-width:860px){
+    .wrap{padding:56px 18px}
+    .compare,.media,.split,.start,.dl{grid-template-columns:1fr}
+    .top nav{gap:12px; font-size:12.5px}
+  }
+</style>
+</head>
+<body id="top">
+
+<header class="top">
+  <a class="brand" href="#top">📈 СВОД</a>
+  <nav>
+    <a href="#features">Возможности</a>
+    <a href="#start">Как начать</a>
+    <a href="#download">Скачать</a>
+    <a href="https://github.com/asmadeusx/tender-compare">GitHub</a>
+  </nav>
+</header>
+
+<section class="hero">
+  <span class="badge">v2.1.2 · Windows · macOS · Linux</span>
+  <h1>Сравнение цен поставщиков — без Excel-простыни.</h1>
+  <p class="lead">Вы вносите цены поставщиков — СВОД сводит их в одну таблицу, считает лучшую цену и экономию и отдаёт готовый отчёт. Работает локально: один exe, ваша SQLite, никакого облака.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/asmadeusx/tender-compare/releases/latest">Скачать</a>
+    <a class="btn" href="#download">Все платформы</a>
+    <a class="btn" href="https://github.com/asmadeusx/tender-compare">Исходный код</a>
+  </div>
+  <div class="chips">
+    <span class="chip">Go · один exe</span>
+    <span class="chip">SQLite · офлайн</span>
+    <span class="chip">GPL-3.0</span>
+    <span class="chip">без телеметрии</span>
+    <span class="chip">RU</span>
+  </div>
+  <figure class="shot">
+    <!-- заменить на: <img src="img/title.png" alt="Главная таблица с итогами"> -->
+    <div class="ph">&lt;placeholder title image&gt;</div>
+  </figure>
+</section>
+
+<section class="wrap compare">
+  <div class="col">
+    <h3>Было</h3>
+    <p>Простыня Excel на сорок колонок, формулы, которые ломаются при вставке строк, и «свод_финал_v3.xlsx» в почте.</p>
+  </div>
+  <div class="col now">
+    <h3>Стало</h3>
+    <p>Таблица контрагентов и позиций, группы аналогов, итоги и экономия — считаются сами. Отчёт и бэкап — по кнопке.</p>
+  </div>
+</section>
+
+<section class="wrap" id="features">
+  <h2>Что умеет СВОД</h2>
+  <p class="lead">Четыре вещи, которые он делает хорошо — и ничего лишнего.</p>
+  <div class="cards">
+    <article class="card" style="--edge:var(--accent)">
+      <h3>Контрагенты и каталог аналогов</h3>
+      <p>Добавляете поставщика — аналоги подставляются из каталога. Артикулы и последние цены хранятся локально.</p>
+    </article>
+    <article class="card" style="--edge:var(--group)">
+      <h3>Группы и сводка</h3>
+      <p>Объединяете аналоги в группу — сводка показывает лучшую цену по группе у каждого поставщика.</p>
+    </article>
+    <article class="card" style="--edge:var(--good)">
+      <h3>Итоги и экономия</h3>
+      <p>Лучшая цена, split-корзина «что у кого выгоднее» и экономия против худшего варианта — считаются на лету.</p>
+    </article>
+    <article class="card" style="--edge:var(--info)">
+      <h3>Отчёты HTML и PDF</h3>
+      <p>Standalone-отчёт для коллег и PDF с кириллицей. Офлайн, без облака и без подписки.</p>
+    </article>
+  </div>
+  <div class="media">
+    <figure>
+      <div class="shot">
+        <!-- заменить на: <img src="img/groups.png" alt="Сводка по группам аналогов"> -->
+        <div class="ph">&lt;placeholder groups image&gt;</div>
+      </div>
+      <figcaption>Сводка по группам аналогов</figcaption>
+    </figure>
+    <figure>
+      <div class="shot">
+        <!-- заменить на: <img src="img/report.png" alt="PDF-отчёт для коллег"> -->
+        <div class="ph">&lt;placeholder report image&gt;</div>
+      </div>
+      <figcaption>PDF-отчёт для коллег</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap split">
+  <div>
+    <h2>Данные не покидают ваш компьютер</h2>
+    <p class="lead">Сервер слушает только 127.0.0.1. База — обычный SQLite-файл рядом с программой. Бэкап — скачанная копия этого файла; импорт возвращает всё как было. Перед сбросом приложение само скачивает бэкап.</p>
+  </div>
+  <div class="facts">
+    <div class="fact">Без аккаунтов</div>
+    <div class="fact">Без телеметрии</div>
+    <div class="fact">Автобэкап перед сбросом</div>
+  </div>
+</section>
+
+<section class="wrap start" id="start">
+  <div>
+    <h2>От скачивания до первого сравнения — минута</h2>
+    <ol class="steps">
+      <li>Скачайте архив под свою ОС и распакуйте.</li>
+      <li>Запустите tender-compare — откроется окно управления.</li>
+      <li>Нажмите «Открыть в браузере» — интерфейс на 127.0.0.1:8787.</li>
+    </ol>
+<pre class="code"><span class="c"># сервер / SSH, без GUI</span>
+SVOD_NOGUI=1 ./tender-compare
+<span class="c"># Windows PowerShell</span>
+$env:SVOD_NOGUI="1"; .\tender-compare.exe
+<span class="c"># свой порт и файл базы</span>
+SVOD_PORT=9000 SVOD_DB=tender-2026.sqlite ./tender-compare</pre>
+  </div>
+  <figure>
+    <div class="shot shot--gui">
+      <!-- заменить на: <img src="img/gui.png" alt="Окно управления"> -->
+      <div class="ph">&lt;placeholder gui image&gt;</div>
+    </div>
+    <figcaption>Окно управления</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="download">
+  <h2>Скачать под свою систему</h2>
+  <div class="dl">
+    <article class="card" style="--edge:var(--accent)">
+      <h3>Windows x64</h3>
+      <p class="size">zip · ~14 МБ</p>
+      <a class="btn primary" href="https://github.com/asmadeusx/tender-compare/releases/latest">Скачать</a>
+      <p class="note">Двойной клик — откроется окно управления.</p>
+    </article>
+    <article class="card" style="--edge:var(--good)">
+      <h3>Linux x86_64</h3>
+      <p class="size">tar.gz · ~14 МБ</p>
+      <a class="btn primary" href="https://github.com/asmadeusx/tender-compare/releases/latest">Скачать</a>
+      <p class="note">На headless-сервере — SVOD_NOGUI=1.</p>
+    </article>
+    <article class="card" style="--edge:var(--info)">
+      <h3>macOS Apple Silicon</h3>
+      <p class="size">tar.gz · ~13 МБ</p>
+      <a class="btn primary" href="https://github.com/asmadeusx/tender-compare/releases/latest">Скачать</a>
+      <p class="note">При первом запуске разрешите в Privacy &amp; Security.</p>
+    </article>
+  </div>
+  <p class="more">Все релизы и changelog — <a href="https://github.com/asmadeusx/tender-compare/releases">GitHub Releases</a>. Кнопки всегда ведут на последний релиз.</p>
+</section>
+
+<section class="wrap" id="faq">
+  <h2>Честные границы</h2>
+  <details><summary>Нужен интернет?</summary><p>Только чтобы скачать. Всё остальное офлайн.</p></details>
+  <details><summary>Сколько тендеров хранится?</summary><p>Один активный; архив — файлами бэкапов.</p></details>
+  <details><summary>Импорт из Excel?</summary><p>Постоянного импортёра xlsx/CSV нет: ввод вручную, аналоги из каталога. Осознанное ограничение.</p></details>
+  <details><summary>Какие ОС?</summary><p>Windows x64, Linux x86_64, macOS Apple Silicon. Intel-Mac пока не собираем.</p></details>
+</section>
+
+<footer>
+  <span>📈 СВОД / Tender Compare — личный проект, открытый под GPL-3.0.</span>
+  <span>
+    <a href="https://github.com/asmadeusx/tender-compare">GitHub</a> ·
+    <a href="https://github.com/asmadeusx/tender-compare/releases">Releases</a> ·
+    <a href="#top">наверх</a>
+  </span>
+</footer>
+
+</body>
+</html>

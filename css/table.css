@@ -1,12 +1,12 @@
 .tbl-wrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-table.grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 900px; }
+table.grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 900px; table-layout: fixed; }
 .grid th, .grid td { border-bottom: 1px solid var(--line); padding: 6px 9px; vertical-align: middle; height: var(--row-h); }
 .grid thead th {
   position: sticky; top: 0; z-index: 3; background: var(--panel-2);
   font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); text-align: left;
 }
 .grid thead tr:nth-child(2) th { top: 34px; font-size: 10.5px; }
-.grid th.pos, .grid td.pos { position: sticky; left: 0; z-index: 2; background: var(--panel); min-width: 250px; max-width: 320px; }
+.grid th.pos, .grid td.pos { position: sticky; left: 0; z-index: 2; background: var(--panel); }
 .grid thead th.pos { z-index: 4; background: var(--panel-2); }
 .grid th.ctr-h { border-left: 1px solid var(--line); }
 .grid th.ctr-h .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); margin-right: 6px; }
@@ -45,7 +45,7 @@ table.grid { border-collapse: separate; border-spacing: 0; width: 100%; min-widt
 .cell-in:focus { background: var(--panel-2); border-color: var(--accent); }
 .cell-in.num { font-family: var(--mono); text-align: right; }
 td.pos .pname { font-weight: 550; }
-td.pos .meta { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+td.pos .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
 td.pos .meta .cell-in { width: 58px; }
 .gbadge { font-size: 10.5px; color: var(--group); border: 1px solid color-mix(in srgb, var(--group) 50%, var(--line)); border-radius: 999px; padding: 1px 7px; }
 .sum-cell { font-family: var(--mono); text-align: right; white-space: nowrap; }
@@ -74,3 +74,15 @@ td.pos .meta .cell-in { width: 58px; }
 .grid tr.row.grouped td.pos { border-left: 3px solid var(--group); }
 .grid tr.gsum { cursor: pointer; }
 .grid tr.gsum td.pos { font-style: italic; color: var(--muted); }
+
+/* Цена: без стрелок, знак рубля как в «Сумме» */
+.price-box { display: flex; align-items: center; gap: 4px; }
+.price-box .cell-in { flex: 1; min-width: 0; }
+.price-box .rub { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.price-in::-webkit-outer-spin-button,
+.price-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.price-in { -moz-appearance: textfield; appearance: textfield; }
+
+/* Количество: 2–3px между значением и стрелками */
+td.pos .meta input[data-edit="qty"]::-webkit-inner-spin-button { margin-left: 3px; }
+td.pos .meta input[data-edit="qty"]::-moz-number-spin-box { margin-left: 3px; }

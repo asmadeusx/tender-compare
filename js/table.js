@@ -11,6 +11,27 @@ export function renderTable(state, view, selected, collapsed = new Set()) {
   const cols = 3 + cs.length * 4 + 1;
   const seen = new Set();
 
+
+  // --- Ширины колонок: структурные фикс в px; блоки контрагентов равные;
+  // числовые колонки компактные фикс, «товар» забирает весь остаток поровну ---
+  const N = Math.max(cs.length, 1);
+    const FIX_GRIP = 26, FIX_CHECK = 34, FIX_POS = 180, FIX_SPREAD = 80;
+  const FIX_TOTAL = FIX_GRIP + FIX_CHECK + FIX_POS + FIX_SPREAD; // 400px
+  const NUM = 78;        // компактная ширина артикул/цена/сумма
+  const NAME_MIN = 180;  // минимум для колонки «товар»
+  const reserved = FIX_TOTAL + N * 3 * NUM;
+  const nameW = `calc((100% - ${reserved}px) / ${N})`;
+  const colWidths = [`${FIX_GRIP}px`, `${FIX_CHECK}px`, `${FIX_POS}px`];
+  for (let i = 0; i < cs.length; i++) {
+    colWidths.push(nameW, `${NUM}px`, `${NUM}px`, `${NUM}px`);
+  }
+  colWidths.push(`${FIX_SPREAD}px`);
+  const colgroup = `<colgroup>${colWidths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>`;
+  // Пол таблицы: если блоки не дотягивают до минимума «товара» — скролл, не обрезание
+  const minW = FIX_TOTAL + N * (3 * NUM + NAME_MIN);
+
+
+
   const head1 = `<tr><th class="pos" colspan="3">Позиция</th>${cs.map((c) =>
     `<th class="ctr-h" colspan="4" style="--c:${c.color}"><span class="dot"></span>${esc(c.name)}</th>`).join('')}<th>Δ цены</th></tr>`;
   const head2 = `<tr><th></th><th></th><th></th>${cs.map(() =>
@@ -39,7 +60,7 @@ export function renderTable(state, view, selected, collapsed = new Set()) {
         const best = rc.active && rc.best.includes(c.id);
         return `<td class="ctr-c"><input class="cell-in" data-edit="offer-name" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.name)}" placeholder="название товара"></td>
           <td><input class="cell-in" data-edit="art" data-pos="${p.id}" data-cid="${c.id}" value="${esc(o.art)}" placeholder="арт."></td>
-          <td><input class="cell-in num" type="number" min="0" step="1" data-edit="price" data-pos="${p.id}" data-cid="${c.id}" value="${o.price}"></td>
+                    <td><span class="price-box"><input class="cell-in num price-in" type="number" min="0" step="1" data-edit="price" data-pos="${p.id}" data-cid="${c.id}" value="${o.price}"><span class="rub">₽</span></span></td>
           <td class="sum-cell ${best ? 'best' : ''}">${fmtMoney((p.qty || 0) * o.price * (p.section === 'discounts' ? -1 : 1))}</td>`;
       }).join('')}
       <td class="spread ${rc.spreadPct >= 10 ? 'hot' : ''}">${rc.spreadPct > 0 ? fmtPct(rc.spreadPct) : '—'}</td>
@@ -84,7 +105,7 @@ export function renderTable(state, view, selected, collapsed = new Set()) {
     ${cs.map((c) => `<td class="ctr-c" colspan="4"><span class="lbl">дост. ${fmtMoney(T.per[c.id].delivery)} · скидка ${fmtMoney(T.per[c.id].discount)}</span>побед: ${T.per[c.id].wins}</td>`).join('')}
     <td></td></tr>`;
 
-  return `<div class="tbl-wrap"><table class="grid"><thead>${head1}${head2}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
+  return `<div class="tbl-wrap"><table class="grid" style="min-width:${minW}px">${colgroup}<thead>${head1}${head2}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>`;
 }
 
 export function renderPartial(cmp, state) {
